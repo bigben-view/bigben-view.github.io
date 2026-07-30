@@ -1,0 +1,4 @@
+# regenerable: rebuild with src/fetch_london_geometry_v3.py then clean_london_data_v4.py
+data/
+*.pyc
+__pycache__/

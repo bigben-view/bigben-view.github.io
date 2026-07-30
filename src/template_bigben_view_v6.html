@@ -1,0 +1,2795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Big Ben Flight View</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05070d;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;
+    color:#e8eef7;-webkit-font-smoothing:antialiased}
+  canvas{display:block;position:absolute;inset:0}
+  #stage{position:absolute;inset:0;cursor:grab}
+  #stage.drag{cursor:grabbing}
+  #leaders{position:absolute;inset:0;pointer-events:none;z-index:4}
+  #labels{position:absolute;inset:0;pointer-events:none;z-index:5;overflow:hidden}
+
+  /* ---------- aircraft label cards ---------- */
+  .tag{position:absolute;pointer-events:auto;cursor:pointer;
+    background:rgba(6,11,20,.80);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);
+    border:1px solid rgba(120,205,255,.30);border-left:2px solid #48c8ff;
+    border-radius:5px;padding:5px 8px 6px;min-width:150px;max-width:250px;
+    box-shadow:0 5px 22px rgba(0,0,0,.55);transform:translate(0,-50%);
+    font-variant-numeric:tabular-nums;transition:opacity .16s linear}
+  .tag.sel{border-color:#ffd166;border-left-color:#ffd166;background:rgba(24,17,4,.86);
+    box-shadow:0 6px 26px rgba(255,190,60,.28)}
+  /* compact chip: airline, aircraft type, route. The full card only appears
+     when an aircraft is selected. */
+  .tag .cmp{display:flex;align-items:baseline;gap:6px}
+  .tag .c-al{font:800 13px/1.15 "SF Mono",ui-monospace,Menlo,monospace;color:#8fe3ff;letter-spacing:.6px}
+  .tag .c-ty{font:600 11.5px/1.15 inherit;color:#eaf3fd;white-space:nowrap}
+  .tag .c-rt{font:700 12px/1.3 "SF Mono",ui-monospace,Menlo,monospace;color:#fff;
+    margin-top:2px;white-space:nowrap}
+  .tag .c-rt i{font-style:normal;color:#6f8ba6;font-weight:500;margin:0 2px}
+  .tag .c-rt.none{font-weight:500;font-size:10px;color:#5d7590;font-style:italic}
+  .tag.sel .c-al{color:#ffd77a}
+  .tag .full{display:none}
+  .tag.sel .full{display:block}
+  .tag.sel .cmp{margin-bottom:2px}
+  .tag{min-width:118px}
+  .tag.sel{min-width:158px}
+
+  .tag .r1{display:flex;align-items:baseline;gap:6px;margin-bottom:1px}
+  .tag .cs{font:700 12.5px/1.15 "SF Mono",ui-monospace,Menlo,monospace;color:#8fe3ff;letter-spacing:.4px}
+  .tag.sel .cs{color:#ffd77a}
+  .tag .al{font:600 10.5px/1.15 inherit;color:#e9f1fa;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;flex:1;min-width:0}
+  .tag .rt{font:600 11px/1.3 "SF Mono",ui-monospace,Menlo,monospace;color:#fff;margin:2px 0 1px}
+  .tag .rt small{font:500 9.5px/1.3 inherit;color:#93a6bd}
+  .tag .ap{font:500 9.5px/1.28 inherit;color:#9db3cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tag .ac{font:500 10px/1.3 inherit;color:#c8d8ea;margin-top:2px}
+  .tag .ac b{font-weight:700;color:#eaf3fd}
+  .tag .nm{font:500 9.5px/1.3 "SF Mono",ui-monospace,Menlo,monospace;color:#7d93ad}
+  .tag .kv{display:flex;gap:7px;margin-top:3px;padding-top:3px;
+    border-top:1px solid rgba(140,190,240,.16);
+    font:600 9.5px/1.2 "SF Mono",ui-monospace,Menlo,monospace;color:#a9c6e2}
+  .tag .kv i{font-style:normal;color:#5f7995;font-weight:500}
+  .tag .pend{color:#5d7590;font-style:italic;font-weight:500}
+  .tag.mini{min-width:0;padding:2px 6px 3px;border-left-width:2px;opacity:.9}
+  .tag.mini .cs{font-size:11px}
+
+  /* airport pins: created before any aircraft card, so lift them explicitly */
+  .apin{position:absolute;pointer-events:none;transform:translate(-50%,-100%);z-index:3;
+    display:flex;align-items:baseline;gap:5px;white-space:nowrap;
+    background:rgba(6,11,20,.82);border:1px solid rgba(255,209,102,.45);
+    border-radius:4px;padding:3px 7px;box-shadow:0 3px 14px rgba(0,0,0,.5)}
+  .apin b{font:800 12px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#ffd166;letter-spacing:.5px}
+  .apin span{font:600 10px/1 inherit;color:#e6f0fa}
+  .apin i{font:500 9px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#8fa9c4;font-style:normal}
+  .apin:after{content:"";position:absolute;left:50%;top:100%;width:1px;height:9px;
+    background:linear-gradient(180deg,rgba(255,209,102,.8),rgba(255,209,102,0))}
+
+  /* ---------- chrome ---------- */
+  .pane{position:absolute;background:rgba(6,11,20,.74);backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);border:1px solid rgba(120,180,240,.16);
+    border-radius:9px;z-index:6}
+
+  #compass{top:0;left:0;right:0;height:34px;background:linear-gradient(180deg,rgba(4,8,15,.86),rgba(4,8,15,0));
+    z-index:6;position:absolute;overflow:hidden;pointer-events:none}
+  #cband{position:absolute;inset:0}
+  #cband .tick{position:absolute;top:0;width:1px;background:rgba(160,200,240,.45);transform:translateX(-.5px)}
+  #cband .lbl{position:absolute;top:12px;transform:translateX(-50%);
+    font:600 10px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#a8c6e4;white-space:nowrap}
+  #cband .lbl.card{font-size:12px;font-weight:800;color:#eaf4ff;top:10px}
+  #cband .lbl.lm{top:22px;font-size:9px;font-weight:600;color:#ffcf7a;letter-spacing:.2px}
+  #cneedle{position:absolute;left:50%;top:0;width:0;height:34px;
+    border-left:1px solid rgba(255,209,102,.95);box-shadow:0 0 9px rgba(255,209,102,.6);z-index:2}
+  #chdg{position:absolute;left:50%;top:1px;transform:translateX(-50%);
+    background:#ffd166;color:#12100a;font:800 11px/1 "SF Mono",ui-monospace,Menlo,monospace;
+    padding:3px 6px;border-radius:3px;z-index:3}
+
+  #hud{left:12px;top:46px;padding:10px 12px;width:212px}
+  #hud h1{font:800 12px/1.2 inherit;letter-spacing:.6px;color:#fff;text-transform:uppercase}
+  #hud .sub{font:500 9.5px/1.3 inherit;color:#7f97b2;margin-top:2px;letter-spacing:.3px}
+  #hud .rows{margin-top:9px;display:grid;grid-template-columns:auto 1fr;gap:3px 8px;
+    font:600 10.5px/1.35 "SF Mono",ui-monospace,Menlo,monospace}
+  #hud .rows span:nth-child(odd){color:#66809c;font-weight:500}
+  #hud .rows span:nth-child(even){color:#dbe8f6;text-align:right}
+  #live{display:inline-block;width:6px;height:6px;border-radius:50%;background:#39d98a;
+    margin-right:5px;vertical-align:1px;box-shadow:0 0 7px #39d98a}
+  #live.stale{background:#ffb24d;box-shadow:0 0 7px #ffb24d}
+  #live.dead{background:#ff5a5a;box-shadow:0 0 7px #ff5a5a}
+
+  #ctl{left:12px;bottom:12px;padding:9px 12px 11px;width:212px}
+  #ctl .hd{font:700 9.5px/1 inherit;letter-spacing:.7px;color:#7f97b2;text-transform:uppercase;
+    margin-bottom:7px}
+  .btns{display:flex;flex-wrap:wrap;gap:4px}
+  .btn{background:rgba(120,180,240,.10);border:1px solid rgba(120,180,240,.22);color:#c3d8ee;
+    border-radius:5px;padding:4px 7px;font:600 10px/1 inherit;cursor:pointer;letter-spacing:.2px}
+  .btn:hover{background:rgba(120,180,240,.20);color:#fff}
+  .btn.on{background:rgba(72,200,255,.24);border-color:rgba(72,200,255,.55);color:#fff}
+  .sl{margin-top:8px}
+  .sl label{display:flex;justify-content:space-between;
+    font:600 9.5px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#7f97b2;margin-bottom:4px}
+  .sl label b{color:#dbe8f6}
+  input[type=range]{-webkit-appearance:none;width:100%;height:3px;border-radius:2px;
+    background:rgba(140,190,240,.25);outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;
+    border-radius:50%;background:#48c8ff;cursor:pointer;box-shadow:0 0 7px rgba(72,200,255,.7)}
+  #hint{font:500 9px/1.35 inherit;color:#5d7590;margin-top:8px}
+  #hint b{color:#8fa9c4;font-weight:700}
+
+  #card{right:12px;top:46px;width:262px;padding:0;overflow:hidden;display:none}
+  #card.show{display:block}
+  #card .top{padding:9px 11px;background:linear-gradient(180deg,rgba(255,209,102,.15),rgba(255,209,102,0));
+    border-bottom:1px solid rgba(255,209,102,.22)}
+  #card .cs2{font:800 15px/1.1 "SF Mono",ui-monospace,Menlo,monospace;color:#ffd77a;letter-spacing:.5px}
+  #card .al2{font:600 11px/1.3 inherit;color:#eaf3fd;margin-top:2px}
+  #card .body{padding:9px 11px 11px}
+  #card .rte{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  #card .rte .cd{font:800 17px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#fff}
+  #card .rte .ln{flex:1;height:1px;background:linear-gradient(90deg,#48c8ff,#ffd166);position:relative}
+  #card .rte .ln:after{content:"";position:absolute;right:-1px;top:-2.5px;
+    border-left:6px solid #ffd166;border-top:3px solid transparent;border-bottom:3px solid transparent}
+  #card .apn{display:flex;justify-content:space-between;gap:10px;
+    font:500 9px/1.25 inherit;color:#93a6bd;margin:-5px 0 9px}
+  #card .apn div{max-width:47%}
+  #card .apn div:last-child{text-align:right}
+  #card dl{display:grid;grid-template-columns:auto 1fr;gap:3px 9px;
+    font:600 10.5px/1.4 "SF Mono",ui-monospace,Menlo,monospace}
+  #card dt{color:#66809c;font-weight:500;white-space:nowrap}
+  #card dd{color:#e6f0fa;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #card .ph{width:100%;height:74px;object-fit:cover;display:block;
+    border-top:1px solid rgba(120,180,240,.16);background:#0a0f18}
+  #card .cls{position:absolute;right:7px;top:7px;width:19px;height:19px;border-radius:50%;
+    background:rgba(255,255,255,.10);border:none;color:#c3d8ee;cursor:pointer;
+    font:700 12px/17px inherit;text-align:center;padding:0}
+  #card .cls:hover{background:rgba(255,255,255,.22);color:#fff}
+
+  #xh{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;
+    z-index:3;pointer-events:none;opacity:.5}
+  #xh:before,#xh:after{content:"";position:absolute;background:rgba(220,240,255,.85)}
+  #xh:before{left:50%;top:0;bottom:0;width:1px;margin-left:-.5px}
+  #xh:after{top:50%;left:0;right:0;height:1px;margin-top:-.5px}
+
+  #pitch{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:44px;height:190px;
+    z-index:3;pointer-events:none;font:600 8.5px/1 "SF Mono",ui-monospace,Menlo,monospace;color:#8fb0d0}
+  #pitch .p{position:absolute;right:0;display:flex;align-items:center;gap:3px;transform:translateY(-50%)}
+  #pitch .p i{display:block;height:1px;background:rgba(150,190,230,.5);width:9px}
+  #pitch .p.h i{width:17px;background:rgba(255,209,102,.85)}
+  #pitch .p.h{color:#ffd166}
+
+  #boot{position:absolute;inset:0;z-index:20;background:radial-gradient(ellipse at 50% 42%,#0d1726,#04060c 72%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;
+    transition:opacity .6s ease}
+  #boot.gone{opacity:0;pointer-events:none}
+  #boot .t{font:800 21px/1.15 inherit;letter-spacing:1.4px;text-transform:uppercase;
+    background:linear-gradient(90deg,#8fe3ff,#ffd166);-webkit-background-clip:text;
+    -webkit-text-fill-color:transparent;background-clip:text}
+  #boot .s{font:500 11px/1.5 inherit;color:#7f97b2;letter-spacing:.4px;text-align:center;max-width:340px}
+  #boot .bar{width:250px;height:2px;background:rgba(140,190,240,.18);border-radius:2px;overflow:hidden}
+  #boot .bar i{display:block;height:100%;width:0;border-radius:2px;
+    background:linear-gradient(90deg,#48c8ff,#ffd166);transition:width .3s ease}
+  #boot .st{font:600 9.5px/1.4 "SF Mono",ui-monospace,Menlo,monospace;color:#5d7590;
+    height:12px;letter-spacing:.3px}
+  #err{max-width:400px;font:500 10.5px/1.5 inherit;color:#ff8f8f;text-align:center;display:none}
+
+  #toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:9;
+    background:rgba(6,11,20,.9);border:1px solid rgba(120,180,240,.24);border-radius:6px;
+    padding:6px 12px;font:600 10.5px/1.3 inherit;color:#dbe8f6;opacity:0;
+    transition:opacity .25s ease;pointer-events:none;white-space:nowrap}
+  #toast.on{opacity:1}
+
+  @media (max-width:900px){
+    #hud,#ctl{width:176px}
+    #card{width:222px}
+    #hud{top:42px}
+  }
+  /* short windows: the two left panels would otherwise collide */
+  @media (max-height:660px){
+    #hud .rows{grid-template-columns:auto 1fr;font-size:9.5px;gap:2px 6px}
+    #hud h1{font-size:11px}
+    #hud .sub{display:none}
+    #hint{display:none}
+  }
+  @media (max-height:520px){ #hud{display:none} }
+  @media (max-width:620px){
+    #hud{display:none}
+    #ctl{left:8px;right:8px;bottom:8px;width:auto}
+    #card{left:8px;right:8px;top:42px;width:auto}
+    .tag{max-width:190px;min-width:130px}
+  }
+</style>
+</head>
+<body>
+
+<div id="stage"><canvas id="gl"></canvas></div>
+<svg id="leaders"></svg>
+<div id="labels"></div>
+<div id="xh"></div>
+<div id="pitch"></div>
+
+<div id="compass"><div id="cband"></div><div id="cneedle"></div><div id="chdg">000</div></div>
+
+<div id="hud" class="pane">
+  <h1>Elizabeth Tower</h1>
+  <div class="sub">51.5007&deg;N 0.1246&deg;W &middot; eye 97.6 m AGL</div>
+  <div class="rows">
+    <span>feed</span><span><i id="live"></i><b id="fage">--</b></span>
+    <span>in range</span><span id="ncount">--</span>
+    <span>showing</span><span id="nrender">--</span>
+    <span>render</span><span id="fpsv">--</span>
+    <span>looking</span><span id="lookdir">--</span>
+    <span>zoom</span><span id="zoomv">--</span>
+    <span>local time</span><span id="clock">--</span>
+    <span>sun</span><span id="sunel">--</span>
+  </div>
+</div>
+
+<div id="card" class="pane">
+  <button class="cls" id="cardx">&times;</button>
+  <div class="top"><div class="cs2" id="k_cs">--</div><div class="al2" id="k_al">--</div></div>
+  <div class="body">
+    <div class="rte"><span class="cd" id="k_o">---</span><span class="ln"></span><span class="cd" id="k_d">---</span></div>
+    <div class="apn"><div id="k_on">origin</div><div id="k_dn">destination</div></div>
+    <dl>
+      <dt>flight no.</dt><dd id="k_fn">--</dd>
+      <dt>manufacturer</dt><dd id="k_mfr">--</dd>
+      <dt>model</dt><dd id="k_mdl">--</dd>
+      <dt>type / reg</dt><dd id="k_tr">--</dd>
+      <dt>operator</dt><dd id="k_op">--</dd>
+      <dt>altitude</dt><dd id="k_alt">--</dd>
+      <dt>speed</dt><dd id="k_spd">--</dd>
+      <dt>vertical</dt><dd id="k_vs">--</dd>
+      <dt>track</dt><dd id="k_trk">--</dd>
+      <dt>from tower</dt><dd id="k_rng">--</dd>
+      <dt>elevation</dt><dd id="k_elv">--</dd>
+      <dt>squawk / hex</dt><dd id="k_sq">--</dd>
+    </dl>
+  </div>
+  <img class="ph" id="k_ph" alt="" style="display:none">
+</div>
+
+<div id="ctl" class="pane">
+  <div class="hd">Traffic</div>
+  <div class="btns">
+    <button class="btn on" id="b_filter">LHR + FAB only</button>
+    <button class="btn" id="b_lhr">Go to LHR</button>
+    <button class="btn" id="b_fab">Go to FAB</button>
+  </div>
+  <div class="hd" style="margin-top:9px">View</div>
+  <div class="btns">
+    <button class="btn" id="b_reset">Reset</button>
+    <button class="btn on" id="b_lbl">Labels</button>
+    <button class="btn on" id="b_trail">Trails</button>
+    <button class="btn on" id="b_city">City</button>
+    <button class="btn" id="b_follow">Follow</button>
+    <button class="btn on" id="b_boost">Big planes</button>
+    <button class="btn on" id="b_glow">Glow</button>
+  </div>
+  <div class="sl">
+    <label>Time of day <b id="todv">live</b></label>
+    <input type="range" id="tod" min="0" max="1440" step="5" value="0">
+  </div>
+  <div class="sl">
+    <label>Range <b id="rngv">40 nm</b></label>
+    <input type="range" id="rng" min="3" max="80" step="1" value="40">
+  </div>
+  <div id="hint"><b>Drag</b> to look &middot; <b>scroll</b> to zoom &middot; <b>click</b> a plane
+    &middot; <b>L</b>abels &middot; <b>R</b>eset &middot; <b>F</b>ollow</div>
+</div>
+
+<div id="toast"></div>
+
+<div id="boot">
+  <div class="t">Big Ben Flight View</div>
+  <div class="s">Live air traffic over London, rendered from the top of the Elizabeth Tower</div>
+  <div class="bar"><i id="bootbar"></i></div>
+  <div class="st" id="bootst">starting</div>
+  <div id="err"></div>
+</div>
+
+<script>/*__THREE__*/</script>
+<script>var CITY=/*__BUILDINGS__*/;</script>
+<script>
+"use strict";
+/* ==========================================================================
+   Big Ben Flight View
+   Live ADS-B traffic over London in 3D, from the top of the Elizabeth Tower.
+   Data: airplanes.live (positions) + adsbdb.com (airline/route/airframe)
+   Terrain: Esri World Imagery   Buildings: OpenStreetMap (baked in)
+   ========================================================================== */
+
+var CFG = {
+  lat: 51.500729, lon: -0.124625,
+  eye: 96.0,             // top of the Elizabeth Tower, metres above local ground
+  stand: 1.6,            // eye height of a person standing there
+  groundAMSL: 7.0,       // Westminster ground is ~7 m above mean sea level
+  dataNm: 70,            // radius asked of the feed
+  pollMs: 5000,
+  fpsCap: 120,           // ceiling, not a target: a 60 Hz panel still runs 60
+  maxLabels: 16,
+  trailPts: 90,
+  R_EARTH: 6371000,
+  R_REFRACT: 6371000 * 7 / 6   // apparent radius incl. standard refraction
+};
+
+var M_LAT = 111320.0;
+var M_LON = 111320.0 * Math.cos(CFG.lat * Math.PI / 180);
+var NM = 1852.0, FT = 0.3048;
+var EYE_Y = CFG.eye + CFG.stand;
+
+var $ = function (id) { return document.getElementById(id); };
+var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+var lerp = function (a, b, t) { return a + (b - a) * t; };
+
+/* ------------------------------------------------------------------ boot */
+var bootPct = 0;
+function boot(msg, pct) {
+  if (msg) $("bootst").textContent = msg;
+  if (pct != null) { bootPct = pct; $("bootbar").style.width = clamp(pct, 0, 100) + "%"; }
+}
+function bootFail(msg) {
+  var e = $("err"); e.style.display = "block";
+  e.innerHTML = msg;
+}
+function toast(msg, ms) {
+  var t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove("on"); }, ms || 2200);
+}
+
+/* =========================================================== reference data
+   ICAO airline prefixes, so an airline name shows instantly from the callsign
+   before the adsbdb lookup lands. */
+var AIRLINE = {
+  BAW:"British Airways", SHT:"British Airways Shuttle", CFE:"BA Cityflyer", EZY:"easyJet",
+  EJU:"easyJet Europe", EZS:"easyJet Switzerland", RYR:"Ryanair", RUK:"Ryanair UK",
+  VLG:"Vueling", WZZ:"Wizz Air", WUK:"Wizz Air UK", TOM:"TUI Airways", EXS:"Jet2",
+  VIR:"Virgin Atlantic", DLH:"Lufthansa", CLH:"Lufthansa CityLine", AFR:"Air France",
+  KLM:"KLM", KLC:"KLM Cityhopper", SWR:"Swiss", AUA:"Austrian Airlines", SAS:"SAS",
+  IBE:"Iberia", IBS:"Iberia Express", AEA:"Air Europa", TAP:"TAP Air Portugal",
+  AZA:"ITA Airways", ITY:"ITA Airways", THY:"Turkish Airlines", PGT:"Pegasus",
+  UAE:"Emirates", QTR:"Qatar Airways", ETD:"Etihad Airways", SVA:"Saudia",
+  MSR:"EgyptAir", ETH:"Ethiopian Airlines", RJA:"Royal Jordanian", ELY:"El Al",
+  AAL:"American Airlines", DAL:"Delta Air Lines", UAL:"United Airlines",
+  ACA:"Air Canada", ROU:"Air Canada Rouge", WJA:"WestJet", JBU:"JetBlue",
+  SIA:"Singapore Airlines", CPA:"Cathay Pacific", JAL:"Japan Airlines", ANA:"All Nippon Airways",
+  KAL:"Korean Air", AAR:"Asiana Airlines", CCA:"Air China", CES:"China Eastern",
+  CSN:"China Southern", THA:"Thai Airways", MAS:"Malaysia Airlines", GIA:"Garuda Indonesia",
+  AIC:"Air India", QFA:"Qantas", ANZ:"Air New Zealand", SAA:"South African Airways",
+  ETA:"Etihad", FIN:"Finnair", ICE:"Icelandair", NAX:"Norwegian", NSZ:"Norwegian",
+  NOZ:"Norwegian", DAT:"Brussels Airlines", BEL:"Brussels Airlines", TRA:"Transavia",
+  TFL:"TUI fly Netherlands", AEE:"Aegean Airlines", ROT:"TAROM", LOT:"LOT Polish Airlines",
+  CSA:"Czech Airlines", BTI:"Air Baltic", MAH:"Malev", ADR:"Adria", CTN:"Croatia Airlines",
+  AUR:"Aurigny", BEE:"Blue Islands", LOG:"Loganair", EFW:"Eastern Airways",
+  BCS:"European Air Transport", DHK:"DHL Air UK", GEC:"Lufthansa Cargo",
+  FDX:"FedEx Express", UPS:"UPS Airlines", CLX:"Cargolux", ABW:"AirBridgeCargo",
+  GTI:"Atlas Air", CKS:"Kalitta Air", NPT:"West Atlantic UK", WAL:"West Atlantic",
+  TAY:"ASL Airlines Belgium", ABR:"ASL Airlines Ireland", QAC:"Quick Air",
+  RRR:"Royal Air Force", ASCOT:"Royal Air Force", KRF:"Royal Air Force",
+  NATO:"NATO", CFC:"Canadian Forces", RCH:"US Air Mobility Command",
+  PLF:"Polish Air Force", GAF:"German Air Force", FAF:"French Air Force",
+  HLE:"London Air Ambulance", POL:"Police Air Service", NPAS:"NPAS",
+  CHX:"Coastguard", RSQ:"Search and Rescue", GAD:"Gama Aviation",
+  NJE:"NetJets Europe", EJA:"NetJets", VJT:"VistaJet", LXJ:"Flexjet",
+  TJS:"Titan Airways", AWC:"Titan Airways", CDG:"Shamrock", EIN:"Aer Lingus",
+  EUK:"Aer Lingus UK", SDR:"City Jet", BCY:"CityJet", SXS:"SunExpress",
+  CAI:"Corendon", XLA:"Corendon Dutch", AHY:"Azerbaijan Airlines",
+  UKL:"Ukraine Air Alliance", KZR:"Air Astana", UZB:"Uzbekistan Airways",
+  MEA:"Middle East Airlines", KAC:"Kuwait Airways", GFA:"Gulf Air",
+  OMA:"Oman Air", FDB:"flydubai", ABY:"Air Arabia", JZR:"Jazeera Airways",
+  BBC:"Biman Bangladesh", PIA:"Pakistan International", SLM:"SriLankan",
+  VTI:"Vistara", IGO:"IndiGo", AXB:"Air India Express", MNA:"Kenya Airways",
+  RAM:"Royal Air Maroc", DAH:"Air Algerie", TAR:"Tunisair", LAM:"LAM Mozambique",
+  BAV:"BA Euroflyer", GSM:"Great Wall", NCA:"Nippon Cargo", MPH:"Martinair"
+};
+
+/* ICAO type designator -> real airframe geometry + family.
+   l = length m, w = wingspan m, k = shape family */
+var TYPES = {
+  A318:[31.4,34.1,"jet"], A319:[33.8,35.8,"jet"], A19N:[33.8,35.8,"jet"],
+  A320:[37.6,35.8,"jet"], A20N:[37.6,35.8,"jet"], A321:[44.5,35.8,"jet"],
+  A21N:[44.5,35.8,"jet"], A332:[58.8,60.3,"wide"], A333:[63.7,60.3,"wide"],
+  A338:[58.8,64.0,"wide"], A339:[63.7,64.0,"wide"], A342:[63.7,60.3,"quad"],
+  A343:[63.7,60.3,"quad"], A345:[67.9,63.5,"quad"], A346:[75.3,63.5,"quad"],
+  A359:[66.8,64.8,"wide"], A35K:[73.8,64.8,"wide"], A388:[72.7,79.8,"quad"],
+  A310:[46.7,43.9,"wide"], A306:[54.1,44.8,"wide"], A30B:[53.6,44.8,"wide"],
+  A400:[45.1,42.4,"tprop4"], A124:[69.1,73.3,"quad"], AN12:[33.1,38.0,"tprop4"],
+  B712:[37.8,28.4,"biz"], B721:[46.6,32.9,"jet"], B722:[46.6,32.9,"jet"],
+  B732:[30.5,28.4,"jet"], B733:[33.4,28.9,"jet"], B734:[36.4,28.9,"jet"],
+  B735:[31.0,28.9,"jet"], B736:[31.2,34.3,"jet"], B737:[33.6,34.3,"jet"],
+  B738:[39.5,35.8,"jet"], B739:[42.1,35.8,"jet"], B37M:[35.6,35.9,"jet"],
+  B38M:[39.5,35.9,"jet"], B39M:[42.2,35.9,"jet"], B3XM:[44.7,35.9,"jet"],
+  B741:[70.6,59.6,"quad"], B742:[70.6,59.6,"quad"], B743:[70.6,59.6,"quad"],
+  B744:[70.6,64.4,"quad"], B748:[76.3,68.4,"quad"], B74S:[56.3,59.6,"quad"],
+  B752:[47.3,38.0,"jet"], B753:[54.5,38.1,"jet"], B762:[48.5,47.6,"wide"],
+  B763:[54.9,47.6,"wide"], B764:[61.4,51.9,"wide"], B772:[63.7,60.9,"wide"],
+  B773:[73.9,60.9,"wide"], B77L:[63.7,64.8,"wide"], B77W:[73.9,64.8,"wide"],
+  B778:[68.6,71.8,"wide"], B779:[76.7,71.8,"wide"], B788:[56.7,60.1,"wide"],
+  B789:[62.8,60.1,"wide"], B78X:[68.3,60.1,"wide"],
+  MD11:[61.6,51.7,"tri"], MD82:[45.1,32.9,"jet"], MD83:[45.1,32.9,"jet"],
+  MD88:[45.1,32.9,"jet"], MD90:[46.5,32.9,"jet"], DC10:[55.5,50.4,"tri"],
+  L101:[54.2,47.3,"tri"],
+  E170:[29.9,26.0,"jet"], E75L:[31.7,28.7,"jet"], E75S:[31.7,26.0,"jet"],
+  E190:[36.2,28.7,"jet"], E195:[38.7,28.7,"jet"], E290:[36.2,33.7,"jet"],
+  E295:[41.5,35.1,"jet"], E135:[26.3,20.0,"biz"], E145:[29.9,20.0,"biz"],
+  CRJ1:[26.8,21.2,"biz"], CRJ2:[26.8,21.2,"biz"], CRJ7:[32.3,23.2,"biz"],
+  CRJ9:[36.4,24.9,"biz"], CRJX:[39.1,26.2,"biz"],
+  BCS1:[35.0,35.1,"jet"], BCS3:[38.7,35.1,"jet"],
+  SU95:[29.9,27.8,"jet"], RJ85:[28.6,26.3,"quad"], RJ1H:[30.9,26.3,"quad"],
+  B461:[26.2,26.3,"quad"], B462:[28.6,26.3,"quad"], B463:[30.9,26.3,"quad"],
+  F70:[30.9,28.1,"biz"], F100:[35.5,28.1,"biz"], F28:[29.6,25.1,"biz"],
+  DH8A:[22.3,25.9,"tprop"], DH8B:[22.3,25.9,"tprop"], DH8C:[25.7,27.4,"tprop"],
+  DH8D:[32.8,28.4,"tprop"], DH6:[15.8,19.8,"tprop"], DHC6:[15.8,19.8,"tprop"],
+  AT43:[22.7,24.6,"tprop"], AT45:[22.7,24.6,"tprop"], AT46:[22.7,24.6,"tprop"],
+  AT72:[27.2,27.1,"tprop"], AT73:[27.2,27.1,"tprop"], AT75:[27.2,27.1,"tprop"],
+  AT76:[27.2,27.1,"tprop"], ATP:[26.0,30.6,"tprop"],
+  SF34:[19.7,21.4,"tprop"], SB20:[26.8,21.4,"tprop"], JS31:[14.4,15.9,"tprop"],
+  JS32:[14.4,15.9,"tprop"], JS41:[19.3,18.3,"tprop"], SW4:[14.1,14.1,"tprop"],
+  E110:[15.1,15.3,"tprop"], E120:[20.0,19.8,"tprop"], D228:[16.6,17.0,"tprop"],
+  D328:[21.3,21.0,"tprop"], C212:[16.2,20.3,"tprop"], CN35:[21.4,25.8,"tprop"],
+  L410:[14.4,19.5,"tprop"], BE20:[13.3,16.6,"tprop"], B350:[14.2,17.7,"tprop"],
+  BE9L:[10.8,15.3,"tprop"], BE99:[13.6,14.0,"tprop"], PC12:[14.4,16.3,"tprop1"],
+  TBM7:[10.7,12.7,"tprop1"], TBM8:[10.7,12.7,"tprop1"], TBM9:[10.7,12.8,"tprop1"],
+  EPIC:[10.8,13.4,"tprop1"], P180:[14.4,14.0,"tprop"], C130:[29.8,40.4,"tprop4"],
+  C30J:[34.4,40.4,"tprop4"], AT8T:[11.0,15.2,"tprop1"], PC6T:[10.9,15.9,"tprop1"],
+  GLF4:[26.9,23.7,"biz"], GLF5:[29.4,28.5,"biz"], GLF6:[30.4,28.5,"biz"],
+  GL5T:[29.4,28.5,"biz"], GLEX:[30.3,28.7,"biz"], GL7T:[33.9,31.7,"biz"],
+  G280:[20.1,19.2,"biz"], G150:[17.3,16.9,"biz"], CL60:[20.9,19.6,"biz"],
+  CL30:[20.9,19.5,"biz"], CL35:[20.9,19.6,"biz"], CL65:[26.8,21.2,"biz"],
+  C25A:[13.4,15.9,"biz"], C25B:[14.4,15.2,"biz"], C25C:[15.2,16.3,"biz"],
+  C525:[12.9,14.3,"biz"], C550:[14.4,15.9,"biz"], C560:[14.9,16.5,"biz"],
+  C56X:[14.9,17.2,"biz"], C650:[16.9,16.3,"biz"], C680:[19.4,19.4,"biz"],
+  C68A:[19.4,20.9,"biz"], C700:[20.9,21.9,"biz"], C750:[22.0,19.4,"biz"],
+  E50P:[12.7,12.5,"biz"], E55P:[14.3,14.3,"biz"], E545:[16.9,16.6,"biz"],
+  E550:[16.9,16.6,"biz"], LJ31:[14.8,13.4,"biz"], LJ35:[14.8,12.0,"biz"],
+  LJ40:[14.9,14.4,"biz"], LJ45:[17.7,14.6,"biz"], LJ60:[17.9,13.3,"biz"],
+  LJ75:[17.6,15.6,"biz"], F2TH:[20.2,19.3,"biz"], FA7X:[23.4,26.2,"biz"],
+  FA8X:[24.5,26.3,"biz"], FA50:[18.5,18.9,"biz"], F900:[20.2,19.3,"biz"],
+  H25B:[15.6,15.7,"biz"], H25C:[17.1,16.6,"biz"], HA4T:[21.0,20.5,"biz"],
+  PRM1:[14.0,13.3,"biz"], BE40:[14.0,13.3,"biz"], PC24:[16.9,17.0,"biz"],
+  SF50:[9.4,11.8,"biz"], HDJT:[12.5,11.4,"biz"],
+  C152:[7.3,10.0,"piston"], C172:[8.3,11.0,"piston"], C177:[8.3,10.9,"piston"],
+  C182:[8.8,11.0,"piston"], C206:[8.6,10.9,"piston"], C208:[11.5,15.9,"tprop1"],
+  C210:[8.6,11.2,"piston"], C310:[9.7,11.3,"pistontwin"], C337:[9.1,11.6,"pistontwin"],
+  C402:[11.1,13.5,"pistontwin"], C404:[12.0,14.1,"pistontwin"], C421:[11.1,12.5,"pistontwin"],
+  P28A:[7.3,9.1,"piston"], P28B:[7.3,9.1,"piston"], P28R:[7.5,9.1,"piston"],
+  P28T:[7.6,10.8,"piston"], PA24:[7.5,10.9,"piston"], PA31:[9.9,12.4,"pistontwin"],
+  PA32:[8.4,10.0,"piston"], PA34:[8.7,11.9,"pistontwin"], PA44:[8.4,11.8,"pistontwin"],
+  PA46:[8.7,13.1,"piston"], BE33:[7.9,10.2,"piston"], BE35:[7.9,10.2,"piston"],
+  BE36:[8.4,10.2,"piston"], BE55:[8.4,11.5,"pistontwin"], BE58:[9.1,11.5,"pistontwin"],
+  BE76:[8.7,11.6,"pistontwin"], SR20:[7.9,11.7,"piston"], SR22:[7.9,11.7,"piston"],
+  S22T:[7.9,11.7,"piston"], DA40:[8.1,11.9,"piston"], DA42:[8.6,13.4,"pistontwin"],
+  DA62:[9.2,14.6,"pistontwin"], DV20:[7.2,10.9,"piston"], AA5:[7.3,9.6,"piston"],
+  M20P:[7.7,11.0,"piston"], M20T:[8.2,11.0,"piston"], RV7:[6.2,7.6,"piston"],
+  RV8:[6.4,7.3,"piston"], RV10:[7.4,9.6,"piston"], RV12:[6.1,8.2,"piston"],
+  C42:[6.3,9.5,"piston"], EV97:[6.0,9.2,"piston"], P2008:[6.4,8.6,"piston"],
+  AT3:[6.2,8.0,"piston"], TECN:[6.4,8.6,"piston"], WT9:[6.6,9.0,"piston"],
+  GLID:[7.0,15.0,"glider"], DG40:[6.6,15.0,"glider"], AS21:[7.5,20.0,"glider"],
+  DISC:[6.6,15.0,"glider"], LS8:[6.7,15.0,"glider"], K21:[8.4,17.0,"glider"],
+  DR40:[7.0,8.7,"piston"], D11:[6.9,8.7,"piston"], YK52:[7.7,9.3,"piston"],
+  T67M:[7.6,10.6,"piston"], SIRA:[6.3,8.7,"piston"], EXTA:[7.0,8.0,"piston"],
+  PTS2:[6.4,6.7,"piston"], PITS:[5.3,5.7,"piston"], STAR:[6.6,8.5,"piston"],
+  BL8:[6.9,10.7,"piston"], SC7:[17.7,22.8,"tprop"], TRIN:[8.0,9.5,"piston"],
+  SPIT:[9.1,11.2,"piston"], HURI:[9.8,12.2,"piston"], P51:[9.8,11.3,"piston"],
+  DH82:[7.3,8.9,"piston"], AN2:[12.4,18.2,"piston"], CH7:[6.9,10.4,"piston"],
+  EC20:[10.0,10.7,"heli"], EC25:[16.8,16.2,"heli"], EC30:[10.7,10.7,"heli"],
+  EC35:[12.0,10.7,"heli"], EC45:[13.0,11.0,"heli"], EC55:[13.7,12.6,"heli"],
+  EC30J:[10.7,10.7,"heli"], H120:[10.0,10.0,"heli"], H125:[10.9,10.7,"heli"],
+  H130:[10.7,10.7,"heli"], H135:[12.0,10.2,"heli"], H145:[13.6,11.0,"heli"],
+  H155:[14.3,12.6,"heli"], H160:[14.0,13.4,"heli"], H175:[18.0,14.8,"heli"],
+  H215:[19.5,16.2,"heli"], H225:[19.5,16.2,"heli"], AS50:[10.9,10.7,"heli"],
+  AS55:[11.0,10.7,"heli"], AS65:[13.7,11.9,"heli"], AS32:[18.7,15.6,"heli"],
+  AS3B:[18.7,15.6,"heli"], A109:[11.4,11.0,"heli"], A119:[12.0,10.8,"heli"],
+  A139:[16.7,13.8,"heli"], A169:[14.6,12.0,"heli"], A189:[19.1,16.4,"heli"],
+  B06:[9.5,10.2,"heli"], B06T:[9.5,10.2,"heli"], B47G:[9.6,11.3,"heli"],
+  B222:[12.9,12.8,"heli"], B230:[13.0,12.8,"heli"], B407:[12.8,10.7,"heli"],
+  B412:[17.1,14.0,"heli"], B429:[12.7,11.0,"heli"], B430:[15.3,12.8,"heli"],
+  B505:[12.1,11.0,"heli"], R22:[8.8,7.7,"heli"],
+  R44:[9.0,10.1,"heli"], R66:[9.0,10.1,"heli"], S76:[16.0,13.4,"heli"],
+  S92:[20.9,17.2,"heli"], S61:[22.2,18.9,"heli"], S64:[27.0,21.9,"heli"],
+  EN28:[9.4,10.3,"heli"], EN48:[9.4,10.3,"heli"], G2CA:[9.8,8.4,"heli"],
+  EXPL:[10.9,10.3,"heli"], MD52:[9.4,8.3,"heli"],
+  H500:[9.4,8.1,"heli"], H269:[8.8,8.2,"heli"], GAZL:[11.9,10.5,"heli"],
+  LYNX:[15.2,12.8,"heli"], MERL:[22.8,18.6,"heli"], PUMA:[18.2,15.0,"heli"],
+  CH47:[30.1,18.3,"heli2"], V22:[17.5,25.8,"tprop"], AH64:[17.7,14.6,"heli"],
+  WASP:[9.2,9.8,"heli"], SYCA:[12.9,15.5,"heli"],
+  F15:[19.4,13.1,"mil"], F16:[15.0,9.8,"mil"], F18:[17.1,12.3,"mil"],
+  F35:[15.6,10.7,"mil"], EUFI:[15.9,10.9,"mil"], TOR:[16.7,13.9,"mil"],
+  HAWK:[11.9,9.4,"mil"], A10:[16.3,17.5,"mil"], F22:[18.9,13.6,"mil"],
+  K35R:[46.6,39.9,"quad"], KC30:[58.8,60.3,"wide"], A332M:[58.8,60.3,"wide"],
+  E3TF:[46.6,44.4,"quad"], E3CF:[46.6,44.4,"quad"], P8:[39.5,37.6,"jet"],
+  RC135:[41.5,39.9,"quad"], C17:[53.0,51.8,"quad"], C5M:[75.5,67.9,"quad"],
+  B52:[48.5,56.4,"quad"], GLF5M:[29.4,28.5,"biz"], U2:[19.2,31.4,"mil"],
+  ZZZZ:[35.0,32.0,"jet"], BALL:[18.0,18.0,"balloon"], SHIP:[30.0,30.0,"jet"]
+};
+
+/* ADS-B emitter category fallback when the type code is unknown */
+var CAT = {
+  A0:[35,32,"jet"], A1:[8,11,"piston"], A2:[16,17,"biz"], A3:[38,35,"jet"],
+  A4:[70,64,"quad"], A5:[70,64,"wide"], A6:[18,12,"mil"], A7:[12,11,"heli"],
+  B1:[7,14,"glider"], B2:[18,18,"balloon"], B4:[6,10,"piston"], B6:[4,5,"piston"],
+  B7:[10,10,"piston"], C0:[8,8,"piston"]
+};
+
+/* Manufacturer inference from the ICAO type prefix, used when adsbdb has not
+   answered yet. desc from the feed usually already carries it. */
+function guessMfr(t, desc) {
+  if (desc) {
+    var d = desc.toUpperCase();
+    var known = ["AIRBUS","BOEING","EMBRAER","BOMBARDIER","CESSNA","PIPER","BEECH","CIRRUS",
+      "DIAMOND","GULFSTREAM","DASSAULT","LEARJET","PILATUS","ATR","DE HAVILLAND","BELL",
+      "ROBINSON","SIKORSKY","AIRBUS HELICOPTERS","EUROCOPTER","AGUSTA","LEONARDO","MCDONNELL",
+      "ANTONOV","BRITISH AEROSPACE","BAE","SAAB","FOKKER","MOONEY","MAULE","GRUMMAN",
+      "SOCATA","EXTRA","VANS","IKARUS","TECNAM","LOCKHEED","HAWKER","TEXTRON","MITSUBISHI",
+      "HONDA","ROLLADEN","SCHLEICHER","SCHEMPP","GROB","AVIAT","AERO","ROBIN","ZLIN"];
+    for (var i = 0; i < known.length; i++) if (d.indexOf(known[i]) === 0) return cap(known[i]);
+    for (var j = 0; j < known.length; j++) if (d.indexOf(known[j]) >= 0) return cap(known[j]);
+  }
+  if (!t) return "";
+  var p2 = t.slice(0, 2), p1 = t[0];
+  var m = { A:"Airbus", B:"Boeing", E:"Embraer", C:"Cessna", P:"Piper", D:"Diamond",
+            R:"Robinson", S:"Sikorsky", L:"Learjet", F:"Dassault", G:"Gulfstream",
+            H:"Airbus Helicopters", M:"Mooney", T:"Daher", J:"BAE Systems", K:"Boeing",
+            V:"Bell Boeing", Y:"Yakovlev", W:"Aerospool", N:"Nord", Z:"Zlin" };
+  if (p2 === "BE") return "Beechcraft";
+  if (p2 === "CL" || p2 === "CR" || p2 === "BC" || p2 === "GL") return "Bombardier";
+  if (p2 === "AT" && t !== "AT3") return "ATR";
+  if (p2 === "DH") return "De Havilland Canada";
+  if (p2 === "SR" || p2 === "S2") return "Cirrus";
+  if (p2 === "PC") return "Pilatus";
+  if (p2 === "EC" || p2 === "AS") return "Airbus Helicopters";
+  if (p2 === "A1" && t.length === 4) return "Leonardo";
+  if (p2 === "MD") return "McDonnell Douglas";
+  if (p2 === "SF") return "Saab";
+  if (p2 === "RV") return "Van's Aircraft";
+  return m[p1] || "";
+}
+function cap(s) {
+  return s.toLowerCase().replace(/(^|[\s-])([a-z])/g, function (_, a, b) { return a + b.toUpperCase(); })
+    .replace(/^Bae$/, "BAE").replace(/^Atr$/, "ATR");
+}
+
+/* Landmark bearings for the compass ribbon */
+var LANDMARKS = [
+  ["London Eye", 51.50329, -0.11957], ["The Shard", 51.50450, -0.08650],
+  ["St Paul's", 51.51380, -0.09840], ["Canary Wharf", 51.50500, -0.02340],
+  ["Buckingham Pal.", 51.50140, -0.14190], ["Westminster Abbey", 51.49940, -0.12720],
+  ["Trafalgar Sq.", 51.50800, -0.12800], ["Battersea PS", 51.48180, -0.14420],
+  ["Heathrow", 51.47060, -0.45420], ["London City", 51.50530, 0.05500],
+  ["Gatwick", 51.14810, -0.19030], ["Wembley", 51.55600, -0.27960],
+  ["The O2", 51.50300, 0.00320], ["Hyde Park", 51.50730, -0.16570]
+];
+
+/* =========================================================== geo helpers */
+function toLocal(lat, lon) {
+  return { x: (lon - CFG.lon) * M_LON, z: -(lat - CFG.lat) * M_LAT };
+}
+function curveDrop(d) { return d * d / (2 * CFG.R_REFRACT); }
+
+/* solar position (SunCalc-style), returns altitude + azimuth in radians */
+function sunPos(dateMs, lat, lon) {
+  var rad = Math.PI / 180;
+  var d = dateMs / 86400000 - 10957.5;                 // days since J2000
+  var M = rad * (357.5291 + 0.98560028 * d);
+  var C = rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+  var L = M + C + rad * 102.9372 + Math.PI;
+  var e = rad * 23.4397;
+  var dec = Math.asin(Math.sin(e) * Math.sin(L));
+  var ra = Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
+  var th = rad * (280.16 + 360.9856235 * d) + rad * lon;
+  var H = th - ra;
+  var phi = rad * lat;
+  var alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  var az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+  return { alt: alt, az: az + Math.PI };                // az clockwise from north
+}
+
+/* =========================================================== three.js core */
+var renderer, scene, cam, skyMesh, sunLight, hemi, fogCol = new THREE.Color();
+var groundLayers = [], roofTex = { near: null, mid: null };
+var SHADOW_HALF = 1750;      // ortho half-extent of the shadow box, metres
+var SUN_DIST = 9000;         // how far up the shadow-casting sun sits
+var yaw = -0.55, pitch = -0.06, fov = 55, tYaw = yaw, tPitch = pitch, tFov = fov;
+var vYaw = 0, vPitch = 0;
+
+var OPT = { labels: true, trails: true, city: true, follow: false, boost: true, glow: true };
+var RES = { cap: 1.5, cur: 1.5, acc: 0, n: 0, fps: 0, hold: 0, target: 60 };
+
+/* The achievable frame rate is min(our cap, the display refresh), and the
+   resolution tuner has to judge against that rather than a fixed 60. Sample a
+   handful of raw rAF intervals to find the panel's refresh rate. */
+var refreshHz = 0;
+function probeRefresh() {
+  var samples = [], last = performance.now(), n = 0;
+  function tick() {
+    var t = performance.now(), d = t - last;
+    last = t;
+    if (n++ > 2 && d > 1 && d < 100) samples.push(d);
+    if (samples.length < 15) { requestAnimationFrame(tick); return; }
+    samples.sort(function (a, b) { return a - b; });
+    refreshHz = clamp(Math.round(1000 / samples[samples.length >> 1]), 24, 480);
+    RES.target = Math.min(CFG.fpsCap, refreshHz);
+  }
+  requestAnimationFrame(tick);
+}
+
+/* Adaptive resolution: measure real frame time and trade pixels for smoothness
+   before the user ever notices a stutter. */
+function tuneRes(dt) {
+  // a backgrounded tab reports near-zero fps because rAF is throttled, which
+  // is not a reason to throw away pixels
+  if (document.hidden) { RES.acc = 0; RES.n = 0; return; }
+  RES.acc += dt; RES.n++;
+  if (RES.acc < 0.9) return;
+  RES.fps = RES.n / RES.acc;
+  RES.acc = 0; RES.n = 0;
+  if (RES.hold > 0) { RES.hold--; return; }
+  var want = RES.cur;
+  // thresholds are relative to what this display can actually deliver, so a
+  // 60 Hz panel is not mistaken for a struggling 120 Hz one
+  if (RES.fps < RES.target * 0.75) want = Math.max(0.7, RES.cur - 0.25);
+  else if (RES.fps > RES.target * 0.95 && RES.cur < RES.cap) want = Math.min(RES.cap, RES.cur + 0.25);
+  if (want !== RES.cur) {
+    RES.cur = want;
+    renderer.setPixelRatio(want);
+    renderer.setSize(innerWidth, innerHeight);
+    RES.hold = 2;
+  }
+}
+var tod = { live: true, minutes: 0 };
+var rangeNm = 40;
+
+function initGL() {
+  var cv = $("gl");
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: "high-performance" });
+  // measured render cost is well under a millisecond, so start crisp and let
+  // the adaptive scaler drop between 0.7 and this cap only if a machine struggles
+  RES.cap = Math.min(devicePixelRatio || 1, 2);
+  RES.cur = RES.cap;
+  renderer.setPixelRatio(RES.cur);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  // real sun shadows: the single biggest thing separating this from a
+  // cardboard model. The shadow pass roughly doubles geometry cost, which we
+  // can well afford at 0.37 ms a frame.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;   // static city, refreshed on demand
+
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x9fb6cc, 0.000022);
+
+  cam = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 1, 260000);
+  cam.position.set(0, EYE_Y, 0);
+
+  // kept deliberately low: the satellite ground is unlit MeshBasic, so the
+  // buildings have to sit at photographic exposure rather than blow out white
+  hemi = new THREE.HemisphereLight(0xbcd6f0, 0x4a4438, 0.38);
+  scene.add(hemi);
+  sunLight = new THREE.DirectionalLight(0xffffff, 1.0);
+  sunLight.position.set(-3000, 5000, -2000);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(4096, 4096);
+  // the viewpoint never moves, so one fixed ortho box centred on the tower
+  // covers everything the shadows actually need to reach
+  var sc = sunLight.shadow.camera;
+  sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF;
+  sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF;
+  sc.near = 200; sc.far = SUN_DIST * 2;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.9;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+  scene.add(new THREE.AmbientLight(0x30455e, 0.30));
+
+  buildSky();
+  addEventListener("resize", onResize);
+}
+
+function onResize() {
+  renderer.setSize(innerWidth, innerHeight);
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+  buildCompass();
+}
+
+/* ---------------------------------------------------------------- sky dome */
+var SKY_VS = [
+  "varying vec3 vD;",
+  "void main(){ vD = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);}"
+].join("\n");
+
+var SKY_FS = [
+  "uniform vec3 uZen,uHor,uGnd,uSun,uSunDir,uGlow;",
+  "uniform float uNight;",
+  "varying vec3 vD;",
+  "float h31(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,45.164)))*43758.5453);}",
+  "void main(){",
+  "  vec3 d=normalize(vD); float h=d.y;",
+  "  float t=pow(clamp(h,0.0,1.0),0.42);",
+  "  vec3 c=mix(uHor,uZen,t);",
+  "  c=mix(c,uGnd,clamp(-h*3.2,0.0,1.0));",
+  "  float sd=max(dot(d,uSunDir),0.0);",
+  "  c+=uSun*pow(sd,2200.0)*9.0;",
+  "  c+=uSun*pow(sd,26.0)*0.30;",
+  "  c+=uSun*pow(sd,4.0)*0.075;",
+  "  c+=uGlow*pow(clamp(1.0-abs(h)*5.5,0.0,1.0),2.2);",
+  "  if(uNight>0.02){",
+  "    vec3 g=floor(d*420.0); float s=h31(g);",
+  "    float st=smoothstep(0.9974,1.0,s)*uNight*clamp(h*3.5,0.0,1.0);",
+  "    c+=vec3(st*1.05,st*1.05,st*1.3);",
+  "  }",
+  "  gl_FragColor=vec4(c,1.0);",
+  "}"
+].join("\n");
+
+var skyU;
+function buildSky() {
+  skyU = {
+    uZen: { value: new THREE.Color(0x2e6fd0) }, uHor: { value: new THREE.Color(0xbcd3e8) },
+    uGnd: { value: new THREE.Color(0x8fa3b5) }, uSun: { value: new THREE.Color(0xfff3d6) },
+    uGlow: { value: new THREE.Color(0x000000) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uNight: { value: 0 }
+  };
+  skyMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(180000, 48, 32),
+    new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: skyU,
+      side: THREE.BackSide, depthWrite: false, fog: false })
+  );
+  skyMesh.frustumCulled = false;
+  scene.add(skyMesh);
+}
+
+/* Palette by sun elevation, so scrubbing time of day looks right. */
+var nightFactor = 0;
+function updateSun() {
+  var now;
+  if (tod.live) now = Date.now();
+  else {
+    var d = new Date(); d.setHours(0, 0, 0, 0);
+    now = d.getTime() + tod.minutes * 60000;
+  }
+  var sp = sunPos(now, CFG.lat, CFG.lon);
+  var el = sp.alt * 180 / Math.PI;
+  var dir = new THREE.Vector3(
+    Math.cos(sp.alt) * Math.sin(sp.az), Math.sin(sp.alt), -Math.cos(sp.alt) * Math.cos(sp.az)
+  );
+  skyU.uSunDir.value.copy(dir);
+  sunLight.position.copy(dir).multiplyScalar(SUN_DIST);
+  sunLight.target.position.set(0, 0, 0);
+  sunLight.target.updateMatrixWorld();
+  // shadow map is not auto-updated, so redraw it whenever the sun moves
+  if (renderer) renderer.shadowMap.needsUpdate = true;
+
+  var stops = [
+    [-14, 0x03050c, 0x0a1020, 0x05070e, 0x1a2a44, 1.00, 0.02, 0x120a04],
+    [-6,  0x0d1a34, 0x2b3a58, 0x141c2c, 0x53688c, 0.72, 0.10, 0x2a1808],
+    [-1,  0x1d3a63, 0x8a6a63, 0x2a2f38, 0xffb070, 0.34, 0.40, 0x3a1e08],
+    [3,   0x2f63a8, 0xe0a074, 0x6a6258, 0xffd0a0, 0.10, 0.95, 0x2a1806],
+    [10,  0x2f6dc0, 0xd6cfc0, 0x8b9099, 0xfff0d2, 0.00, 1.35, 0x120c04],
+    [30,  0x2b6bd6, 0xbcd3e8, 0x93a7b8, 0xfff6e2, 0.00, 1.55, 0x000000],
+    [70,  0x1f5fd0, 0xc6dcee, 0x9db0c0, 0xffffff, 0.00, 1.60, 0x000000]
+  ];
+  var i = 0;
+  while (i < stops.length - 1 && el > stops[i + 1][0]) i++;
+  var a = stops[i], b = stops[Math.min(i + 1, stops.length - 1)];
+  var t = a === b ? 0 : clamp((el - a[0]) / (b[0] - a[0]), 0, 1);
+  var mixc = function (ca, cb) {
+    return new THREE.Color(ca).lerp(new THREE.Color(cb), t);
+  };
+  skyU.uZen.value.copy(mixc(a[1], b[1]));
+  skyU.uHor.value.copy(mixc(a[2], b[2]));
+  skyU.uGnd.value.copy(mixc(a[3], b[3]));
+  skyU.uSun.value.copy(mixc(a[4], b[4]));
+  skyU.uGlow.value.copy(mixc(a[7], b[7]));
+  nightFactor = lerp(a[5], b[5], t);
+  skyU.uNight.value = nightFactor;
+
+  var lum = lerp(a[6], b[6], t);
+  sunLight.intensity = Math.max(0, lum) * 0.68 * (el > 0 ? 1 : 0.15);
+  sunLight.color.copy(skyU.uSun.value);
+  hemi.intensity = 0.17 + 0.38 * clamp(lum, 0, 1.6) / 1.6;
+  hemi.color.copy(skyU.uHor.value);
+
+  fogCol.copy(skyU.uHor.value);
+  scene.fog.color.copy(fogCol);
+  scene.fog.density = lerp(0.000030, 0.000019, clamp(lum, 0, 1.6) / 1.6);
+
+  // The ground and roofs are lit now, so the lighting rig does the day/night
+  // work by itself. These albedos only calibrate the aerial photo back to its
+  // native exposure at midday, plus a touch of blue in the imagery after dark.
+  var gA = 1.02, gB = lerp(1.0, 1.30, nightFactor);
+  for (var k = 0; k < groundLayers.length; k++) {
+    groundLayers[k].material.color.setRGB(gA, gA, gA * gB);
+  }
+  if (roofMatTex) for (var rm = 0; rm < roofMatTex.length; rm++)
+    roofMatTex[rm].color.setRGB(gA, gA, gA * gB);
+  if (wallMat && wallMat.userData.shader) {
+    wallMat.userData.shader.uniforms.uNight.value = nightFactor;  // windows light up
+  }
+
+  var dd = new Date(now);
+  var hh = dd.getHours(), mm = dd.getMinutes();
+  var ap = hh >= 12 ? "PM" : "AM";
+  var h12 = hh % 12; if (h12 === 0) h12 = 12;
+  $("clock").textContent = h12 + ":" + (mm < 10 ? "0" : "") + mm + " " + ap;
+  $("sunel").textContent = (el >= 0 ? "+" : "") + el.toFixed(1) + "°";
+  $("todv").textContent = tod.live ? "live" : (h12 + ":" + (mm < 10 ? "0" : "") + mm + " " + ap);
+}
+
+/* ---------------------------------------------------------------- terrain */
+var TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/";
+function lon2tx(lon, z) { return (lon + 180) / 360 * Math.pow(2, z); }
+function lat2ty(lat, z) {
+  var r = lat * Math.PI / 180;
+  return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z);
+}
+function tx2lon(x, z) { return x / Math.pow(2, z) * 360 - 180; }
+function ty2lat(y, z) {
+  var n = Math.PI - 2 * Math.PI * y / Math.pow(2, z);
+  return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+var tilesWanted = 0, tilesDone = 0, allTex = [], texSettled = false;
+
+function tileDone() {
+  tilesDone++;
+  if (tilesDone % 16 === 0 || tilesDone === tilesWanted) {
+    boot("satellite imagery " + tilesDone + "/" + tilesWanted, 30 + 40 * tilesDone / tilesWanted);
+  }
+  if (tilesDone >= tilesWanted && !texSettled) {
+    texSettled = true;
+    setTimeout(finishTextures, 400);
+  }
+}
+
+/* one-time upgrade once every tile has landed: mipmaps make the far and mid
+   ground layers both cheaper to sample and far less shimmery */
+function finishTextures() {
+  for (var i = 0; i < allTex.length; i++) {
+    var t = allTex[i];
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.needsUpdate = true;
+    t.__dirty = false;
+  }
+}
+
+var lastTexFlush = 0;
+function flushTextures(now) {
+  if (texSettled || now - lastTexFlush < 500) return;
+  lastTexFlush = now;
+  for (var i = 0; i < allTex.length; i++) {
+    if (allTex[i].__dirty) { allTex[i].needsUpdate = true; allTex[i].__dirty = false; }
+  }
+}
+
+function buildGroundLayer(z, half, yOff, roofSlot) {
+  var cx = lon2tx(CFG.lon, z), cy = lat2ty(CFG.lat, z);
+  var x0 = Math.floor(cx) - half, x1 = Math.floor(cx) + half;
+  var y0 = Math.floor(cy) - half, y1 = Math.floor(cy) + half;
+  var nx = x1 - x0 + 1, ny = y1 - y0 + 1;
+
+  var cvs = document.createElement("canvas");
+  cvs.width = nx * 256; cvs.height = ny * 256;
+  var ctx = cvs.getContext("2d");
+  ctx.fillStyle = "#2b3a2c"; ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+  var tex = new THREE.CanvasTexture(cvs);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  // mipmaps stay off while tiles stream in (regenerating them per tile would
+  // be ruinous); they are switched on once, at the end, in finishTextures()
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  allTex.push(tex);
+
+  var wLon = tx2lon(x0, z), eLon = tx2lon(x1 + 1, z);
+  var nLat = ty2lat(y0, z), sLat = ty2lat(y1 + 1, z);
+  var pw = toLocal(CFG.lat, wLon), pe = toLocal(CFG.lat, eLon);
+  var pn = toLocal(nLat, CFG.lon), ps = toLocal(sLat, CFG.lon);
+
+  var geo = new THREE.PlaneGeometry(pe.x - pw.x, ps.z - pn.z, 1, 1);
+  // Lambert rather than Basic: the aerial photo has to catch the sun and take
+  // shadows from the buildings standing on it, and darken at dusk.
+  var mat = new THREE.MeshLambertMaterial({ map: tex, fog: true, depthWrite: true });
+  var mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set((pw.x + pe.x) / 2, yOff, (pn.z + ps.z) / 2);
+  mesh.renderOrder = -10 + z * 0.01;
+  scene.add(mesh);
+  groundLayers.push(mesh);
+
+  var info = { z: z, minX: pw.x, maxX: pe.x, minZ: pn.z, maxZ: ps.z };
+  if (roofSlot) roofTex[roofSlot] = { tex: tex, info: info };
+
+  tilesWanted += nx * ny;
+  for (var ty = y0; ty <= y1; ty++) {
+    for (var tx = x0; tx <= x1; tx++) {
+      (function (tx, ty) {
+        var img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = function () {
+          ctx.drawImage(img, (tx - x0) * 256, (ty - y0) * 256, 256, 256);
+          // mark dirty only; the actual GPU upload is coalesced in the frame
+          // loop, otherwise every one of ~400 tiles re-uploads the whole canvas
+          tex.__dirty = true;
+          tileDone();
+        };
+        img.onerror = function () { tileDone(); };
+        img.src = TILE_URL + z + "/" + ty + "/" + tx;
+      })(tx, ty);
+    }
+  }
+  return info;
+}
+
+function buildTerrain() {
+  buildGroundLayer(13, 5, -1.2, null);     // far context, ~34 km
+  buildGroundLayer(16, 6, -0.5, "mid");    // mid detail, ~5 km
+  buildGroundLayer(18, 5, 0.0, "near");    // right below the tower, ~1.05 km
+}
+
+/* -------------------------------------------------------------- buildings */
+var wallMat = null, roofMatTex = null, roofMatFlat = null, cityGroup = null;
+
+/* facade palettes, linear-ish values chosen to sit against the aerial imagery */
+var LOW_PAL = [                      // terraces, mews, low commercial
+  [0.52, 0.40, 0.33], [0.46, 0.34, 0.28], [0.55, 0.48, 0.41],
+  [0.44, 0.42, 0.40], [0.58, 0.52, 0.45], [0.40, 0.31, 0.26]
+];
+var MID_PAL = [                      // Portland stone, render, concrete
+  [0.60, 0.56, 0.49], [0.52, 0.50, 0.48], [0.55, 0.45, 0.37],
+  [0.47, 0.47, 0.49], [0.63, 0.59, 0.52], [0.43, 0.40, 0.38]
+];
+var GLASS_PAL = [                    // towers: curtain wall, steel, dark glass
+  [0.38, 0.44, 0.52], [0.44, 0.48, 0.53], [0.33, 0.38, 0.46],
+  [0.48, 0.50, 0.51], [0.36, 0.42, 0.49], [0.42, 0.45, 0.50]
+];
+
+/* ---------------------------------------------------------------- roofs
+   OSM roof:shape codes, matching fetch_london_geometry_v3.py:
+   1 gabled  2 hipped  3 pyramidal  4 skillion  5 dome  6 onion  7 round  8 spire
+   Emitting these instead of flat caps is what gives Parliament its pinnacles,
+   the Abbey its towers, and the terraces their pitched roofs. */
+
+/* longest edge of a footprint, used as the default ridge direction */
+function longestEdgeAngle(xs, zs, n) {
+  var best = -1, ang = 0;
+  for (var i = 0; i < n; i++) {
+    var j = (i + 1) % n;
+    var dx = xs[j] - xs[i], dz = zs[j] - zs[i];
+    var d2 = dx * dx + dz * dz;
+    if (d2 > best) { best = d2; ang = Math.atan2(dx, -dz); }
+  }
+  return ang;
+}
+
+/* Emit a shaped roof. Vertices go straight into the supplied bucket arrays.
+   Returns true if it produced geometry, false to fall back to a flat cap. */
+function emitRoof(shape, xs, zs, n, cx, cz, base, rH, tri, push3) {
+  var i, j;
+  if (shape === 3 || shape === 8) {              // pyramidal / spire
+    var apexY = base + rH;
+    for (i = 0; i < n; i++) {
+      j = (i + 1) % n;
+      push3(xs[i], base, zs[i], xs[j], base, zs[j], cx, apexY, cz);
+    }
+    return true;
+  }
+  if (shape === 5 || shape === 6 || shape === 7) { // dome / onion / round
+    var rings = shape === 6 ? 6 : 5;
+    var prevX = [], prevZ = [], prevY = base;
+    for (i = 0; i < n; i++) { prevX.push(xs[i]); prevZ.push(zs[i]); }
+    for (var r = 1; r <= rings; r++) {
+      var t = r / rings;
+      var shrink, yy;
+      if (shape === 5) { shrink = Math.cos(t * Math.PI / 2); yy = base + rH * Math.sin(t * Math.PI / 2); }
+      else if (shape === 6) {                    // onion: bulge then taper
+        shrink = Math.cos(t * Math.PI / 2) * (1 + 0.34 * Math.sin(t * Math.PI));
+        yy = base + rH * Math.pow(t, 0.78);
+      } else { shrink = Math.cos(t * Math.PI / 2); yy = base + rH * t; }
+      var curX = [], curZ = [];
+      for (i = 0; i < n; i++) {
+        curX.push(cx + (xs[i] - cx) * shrink);
+        curZ.push(cz + (zs[i] - cz) * shrink);
+      }
+      for (i = 0; i < n; i++) {
+        j = (i + 1) % n;
+        push3(prevX[i], prevY, prevZ[i], prevX[j], prevY, prevZ[j], curX[j], yy, curZ[j]);
+        push3(prevX[i], prevY, prevZ[i], curX[j], yy, curZ[j], curX[i], yy, curZ[i]);
+      }
+      prevX = curX; prevZ = curZ; prevY = yy;
+    }
+    return true;
+  }
+  if (shape === 4) {                             // skillion: one flat slope
+    var a4 = ROOF_DIR, c4 = Math.cos(a4), s4 = Math.sin(a4);
+    var mn4 = 1e9, mx4 = -1e9;
+    for (i = 0; i < n; i++) {
+      var u4 = (xs[i] - cx) * c4 + (zs[i] - cz) * s4;
+      if (u4 < mn4) mn4 = u4;
+      if (u4 > mx4) mx4 = u4;
+    }
+    if (mx4 - mn4 < 0.4) return false;
+    var yy4 = [];
+    for (i = 0; i < n; i++)
+      yy4.push(base + rH * (((xs[i] - cx) * c4 + (zs[i] - cz) * s4) - mn4) / (mx4 - mn4));
+    for (i = 1; i < n - 1; i++)
+      push3(xs[0], yy4[0], zs[0], xs[i], yy4[i], zs[i], xs[i + 1], yy4[i + 1], zs[i + 1]);
+    return true;
+  }
+  if (shape === 1 || shape === 2) {               // gabled / hipped
+    // Project each outline vertex onto the ridge line: keep the along-ridge
+    // component, drop the across-ridge one. Every footprint edge then sweeps
+    // up to the ridge, which gives sloped sides and vertical gable ends.
+    var a = ROOF_DIR, ca = Math.cos(a), sa = Math.sin(a);
+    var minU = 1e9, maxU = -1e9;
+    var us = [];
+    for (i = 0; i < n; i++) {
+      var u = (xs[i] - cx) * ca + (zs[i] - cz) * sa;   // across the ridge
+      us.push(u);
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+    }
+    var span = maxU - minU;
+    if (span < 0.4) return false;
+    var mid = (minU + maxU) * 0.5;
+    var rx = [], rz = [], ry = [];
+    for (i = 0; i < n; i++) {
+      var t = (us[i] - minU) / span;
+      ry.push(base + rH * (1 - Math.abs(t * 2 - 1)));
+      rx.push(xs[i] - (us[i] - mid) * ca);            // slide onto the ridge
+      rz.push(zs[i] - (us[i] - mid) * sa);
+    }
+    for (i = 0; i < n; i++) {
+      j = (i + 1) % n;
+      push3(xs[i], base, zs[i], xs[j], base, zs[j], rx[j], ry[j], rz[j]);
+      push3(xs[i], base, zs[i], rx[j], ry[j], rz[j], rx[i], ry[i], rz[i]);
+    }
+    return true;
+  }
+  return false;
+}
+var ROOF_DIR = 0;
+
+/* scratch shared by the city builder so the per-building loop never allocates */
+var WX = [0, 0, 0, 0, 0, 0], WY = [0, 0, 0, 0, 0, 0];
+var WZ = [0, 0, 0, 0, 0, 0], WF = [0, 0, 0, 0, 0, 0], ORD = [0, 0, 0];
+var WU = [0, 0, 0, 0, 0, 0];
+var _rb = null, _rcol = [0, 0, 0];
+
+/* One roof triangle into the active bucket, with a real face normal so pitched
+   surfaces catch the sun differently from the slope behind them. */
+function pushRoofTri(x1, y1, z1, x2, y2, z2, x3, y3, z3) {
+  var b = _rb;
+  b.v.push(x1, y1, z1, x2, y2, z2, x3, y3, z3);
+  b.u.push(0, 0, 0, 0, 0, 0);
+  var c0 = _rcol[0], c1 = _rcol[1], c2 = _rcol[2];
+  b.c.push(c0, c1, c2, c0, c1, c2, c0, c1, c2);
+  var ax = x2 - x1, ay = y2 - y1, az = z2 - z1;
+  var bx = x3 - x1, by = y3 - y1, bz = z3 - z1;
+  var nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+  var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  nx /= l; ny /= l; nz /= l;
+  if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }   // roof faces are upward
+  b.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+}
+
+/* Extrude ~65k OSM footprints into a handful of merged meshes.
+
+   Two things keep this fast enough to be pleasant:
+   - compact attributes (Float32 position, Int8 normals, Uint8 colours) so the
+     wall buffer is ~36 MB rather than ~78 MB;
+   - the work is time-sliced across frames, so the tab never locks up and the
+     loading bar actually moves.
+   Roofs all share one buffer, split into material groups, so the whole city is
+   4 draw calls total. */
+function buildCity(done) {
+  if (!CITY || !CITY.buildings || !CITY.buildings.length) { done && done(); return; }
+  var B = CITY.buildings;
+  cityGroup = new THREE.Group();
+
+  // exact upper bound on wall vertices: every footprint edge becomes 2 tris
+  var sumN = 0;
+  for (var s = 0; s < B.length; s++) sumN += B[s].p.length >> 1;
+  var maxWV = sumN * 6;
+
+  var wPos = new Float32Array(maxWV * 3);
+  var wNor = new Int8Array(maxWV * 3);
+  var wCol = new Uint8Array(maxWV * 3);
+  var wUV = new Float32Array(maxWV * 2);   // facade space: metres along, metres up
+  var wc = 0;                                    // wall vertex cursor
+
+  // roofs: three buckets, filled in tier order so they can share one buffer
+  var buckets = [
+    { info: roofTex.near && roofTex.near.info, tex: roofTex.near && roofTex.near.tex,
+      maxD: 430, v: [], u: [], c: [], n: [] },
+    { info: roofTex.mid && roofTex.mid.info, tex: roofTex.mid && roofTex.mid.tex,
+      maxD: 2300, v: [], u: [], c: [], n: [] },
+    { info: null, tex: null, maxD: Infinity, v: [], u: [], c: [], n: [] }
+  ];
+
+  var pool = [];                                 // reused Vector2s for earcut
+  var xs = [], zs = [];
+  var bi = 0;
+
+  function oneBuilding(bi) {
+    var b = B[bi];
+    var p = b.p, n = p.length >> 1;
+    if (n < 3) return;
+    var cx = 0, cz = 0, minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+    for (var i = 0; i < n; i++) {
+      var X = p[i * 2] * 0.1, Z = p[i * 2 + 1] * 0.1;
+      xs[i] = X; zs[i] = Z; cx += X; cz += Z;
+      if (X < minx) minx = X; if (X > maxx) maxx = X;
+      if (Z < minz) minz = Z; if (Z > maxz) maxz = Z;
+    }
+    cx /= n; cz /= n;
+    var dist = Math.sqrt(cx * cx + cz * cz);
+    var top = b.h, base = b.b || 0;
+
+    // skip the Elizabeth Tower itself: we are standing on its roof, and left in
+    // it would fill the whole downward view with one magnified texture patch
+    if (top > 50 && minx <= 0 && maxx >= 0 && minz <= 0 && maxz >= 0) return;
+    if (dist < 9 && top > 30) return;
+
+    // facade colour: OSM building:colour / material when tagged, else a
+    // deterministic pick from the London stock palettes
+    var seed = ((bi * 2654435761) % 1000) / 1000;
+    var seed2 = ((bi * 40503) % 997) / 997;
+    var rT, gT, bT;
+    if (b.c != null) {
+      rT = ((b.c >> 16) & 255) / 255; gT = ((b.c >> 8) & 255) / 255; bT = (b.c & 255) / 255;
+    } else {
+      var pal = top > 55 ? GLASS_PAL : (top < 16 ? LOW_PAL : MID_PAL);
+      var sw = pal[Math.floor(seed * pal.length) % pal.length];
+      var jit = 0.90 + seed2 * 0.20;
+      rT = sw[0] * jit; gT = sw[1] * jit; bT = sw[2] * jit;
+    }
+
+    // shaped roof eats the top of the wall so the two meet cleanly
+    var shape = b.rs || 0, rH = shape ? (b.rh || 3) : 0;
+    var wallTop = top - rH;
+    if (wallTop <= base + 0.3) { wallTop = base + Math.max(0.3, (top - base) * 0.35); rH = top - wallTop; }
+
+    var uOff = seed * 7.3;
+    var aoK = 0.42;
+    var fLo = 1 - aoK * clamp(1 - base / 22, 0, 1);
+    var fHi = 1 - aoK * clamp(1 - wallTop / 22, 0, 1);
+
+    // ---- walls ----
+    for (var e = 0; e < n; e++) {
+      var i1 = (e + 1) % n;
+      var ax = xs[e], az = zs[e], bx = xs[i1], bz = zs[i1];
+      var ex = bx - ax, ez = bz - az;
+      var el = Math.hypot(ex, ez);
+      if (el < 0.25) continue;
+      var nx = ez / el, nz = -ex / el;
+      // point the normal away from the centroid, so lighting is right no
+      // matter which way the OSM ring happens to wind
+      if (nx * ((ax + bx) / 2 - cx) + nz * ((az + bz) / 2 - cz) < 0) { nx = -nx; nz = -nz; }
+      var ni = (nx * 127) | 0, nk = (nz * 127) | 0;
+
+      WX[0] = ax; WX[1] = bx; WX[2] = bx; WX[3] = ax; WX[4] = bx; WX[5] = ax;
+      WY[0] = base; WY[1] = base; WY[2] = wallTop; WY[3] = base; WY[4] = wallTop; WY[5] = wallTop;
+      WZ[0] = az; WZ[1] = bz; WZ[2] = bz; WZ[3] = az; WZ[4] = bz; WZ[5] = az;
+      WF[0] = fLo; WF[1] = fLo; WF[2] = fHi; WF[3] = fLo; WF[4] = fHi; WF[5] = fHi;
+      // u runs along the facade, v is height. The per-building offset stops
+      // every window grid in London from lining up with its neighbours.
+      WU[0] = 0; WU[1] = el; WU[2] = el; WU[3] = 0; WU[4] = el; WU[5] = 0;
+      for (var q = 0; q < 6; q++) {
+        var o3 = wc * 3, o2 = wc * 2;
+        wPos[o3] = WX[q]; wPos[o3 + 1] = WY[q]; wPos[o3 + 2] = WZ[q];
+        wNor[o3] = ni; wNor[o3 + 1] = 0; wNor[o3 + 2] = nk;
+        wUV[o2] = WU[q] + uOff; wUV[o2 + 1] = WY[q];
+        var f = WF[q];
+        wCol[o3] = (rT * f * 255) | 0;
+        wCol[o3 + 1] = (gT * f * 255) | 0;
+        wCol[o3 + 2] = (bT * f * 255) | 0;
+        wc++;
+      }
+    }
+
+    // roof colour: tagged, else a greyer flatter version of the facade
+    if (b.k != null) {
+      _rcol[0] = (b.k >> 16) & 255; _rcol[1] = (b.k >> 8) & 255; _rcol[2] = b.k & 255;
+    } else {
+      _rcol[0] = ((rT * 0.55 + 0.13) * 255) | 0;
+      _rcol[1] = ((gT * 0.55 + 0.14) * 255) | 0;
+      _rcol[2] = ((bT * 0.55 + 0.15) * 255) | 0;
+    }
+
+    // ---- shaped roof (gabled, hipped, pyramidal, dome, spire...) ----
+    if (shape) {
+      _rb = buckets[2];
+      ROOF_DIR = (b.rd != null && b.rd >= 0) ? (b.rd * Math.PI / 180)
+                                             : longestEdgeAngle(xs, zs, n) + Math.PI / 2;
+      if (emitRoof(shape, xs, zs, n, cx, cz, wallTop, rH, null, pushRoofTri)) return;
+      // shape could not be built, fall through to a flat cap
+    }
+
+    // ---- flat cap ----
+    while (pool.length < n) pool.push(new THREE.Vector2());
+    var contour = [];
+    for (var c = 0; c < n; c++) { pool[c].set(xs[c], zs[c]); contour.push(pool[c]); }
+    var tri;
+    try { tri = THREE.ShapeUtils.triangulateShape(contour, []); } catch (err) { tri = null; }
+    if (!tri || !tri.length) {
+      tri = [];
+      for (var f2 = 1; f2 < n - 1; f2++) tri.push([0, f2, f2 + 1]);
+    }
+    // sharpest imagery tier that fully contains this footprint, else flat tint
+    var bk = buckets[2];
+    for (var ti = 0; ti < 2; ti++) {
+      var T = buckets[ti], I = T.info;
+      if (!I || dist >= T.maxD) continue;
+      if (minx > I.minX && maxx < I.maxX && minz > I.minZ && maxz < I.maxZ) { bk = T; break; }
+    }
+    for (var t2 = 0; t2 < tri.length; t2++) {
+      var f3 = tri[t2];
+      // reversed: an XZ ring wound CCW in (x, z) faces down, roofs face up
+      ORD[0] = f3[0]; ORD[1] = f3[2]; ORD[2] = f3[1];
+      for (var v = 0; v < 3; v++) {
+        var idx = ORD[v];
+        bk.v.push(xs[idx], wallTop, zs[idx]);
+        bk.n.push(0, 1, 0);
+        if (bk.info) {
+          var TI = bk.info;
+          bk.u.push((xs[idx] - TI.minX) / (TI.maxX - TI.minX),
+                    1 - (zs[idx] - TI.minZ) / (TI.maxZ - TI.minZ));
+          bk.c.push(255, 255, 255);
+        } else {
+          bk.u.push(0, 0);
+          bk.c.push(_rcol[0], _rcol[1], _rcol[2]);
+        }
+      }
+    }
+  }
+
+  function finish() {
+    var wg = new THREE.BufferGeometry();
+    wg.setAttribute("position", new THREE.BufferAttribute(wPos.subarray(0, wc * 3), 3));
+    wg.setAttribute("normal", new THREE.BufferAttribute(wNor.subarray(0, wc * 3), 3, true));
+    wg.setAttribute("color", new THREE.BufferAttribute(wCol.subarray(0, wc * 3), 3, true));
+    wg.setAttribute("wuv", new THREE.BufferAttribute(wUV.subarray(0, wc * 2), 2));
+    wg.computeBoundingSphere();
+    wallMat = new THREE.MeshLambertMaterial({
+      vertexColors: true, fog: true, emissive: new THREE.Color(0xffb44a), emissiveIntensity: 0
+    });
+    /* Procedural windows. Flat-coloured facades are the last thing that reads
+       as a model rather than a city, and a texture atlas cannot work here
+       because every wall is a different size. Instead each wall vertex carries
+       its position in facade space (metres along, metres up), and the shader
+       lays a window grid over it: recessed and darker by day, individually lit
+       by night. Costs one extra vec2 attribute and a few ALU ops. */
+    wallMat.onBeforeCompile = function (sh) {
+      sh.uniforms.uNight = { value: 0 };
+      wallMat.userData.shader = sh;
+      sh.vertexShader = "attribute vec2 wuv;\nvarying vec2 vWuv;\n" + sh.vertexShader;
+      sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\n  vWuv = wuv;");
+      sh.fragmentShader =
+        "uniform float uNight;\nvarying vec2 vWuv;\n" +
+        "float h21(vec2 p){return fract(sin(dot(p,vec2(41.317,289.107)))*43758.5453);}\n" +
+        sh.fragmentShader;
+      sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>",
+        [
+          "#include <emissivemap_fragment>",
+          "  float wu = vWuv.x / 3.30;",
+          "  float wv = (vWuv.y - 1.30) / 3.55;",
+          "  vec2 cell = floor(vec2(wu, wv));",
+          "  vec2 f = fract(vec2(wu, wv));",
+          "  float win = step(0.18, f.x) * step(f.x, 0.82)",
+          "            * step(0.24, f.y) * step(f.y, 0.86);",
+          "  win *= step(2.6, vWuv.y);",            // no windows at street level
+          "  // a second, coarser hash varies how busy each block is, so the city is",
+          "  // not uniformly half lit the way a single threshold makes it",
+          "  float block = h21(floor(cell / 8.0) + 17.0);",
+          "  float lit = step(0.58 + block * 0.30, h21(cell));",
+          "  diffuseColor.rgb *= mix(1.0, 0.66, win * (1.0 - uNight * 0.85));",
+          "  totalEmissiveRadiance += vec3(1.0, 0.80, 0.46) * win * lit * uNight * 1.9;"
+        ].join("\n"));
+    };
+    var wallMesh = new THREE.Mesh(wg, wallMat);
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    cityGroup.add(wallMesh);
+
+    // one roof geometry, three material groups
+    var total = buckets[0].v.length + buckets[1].v.length + buckets[2].v.length;
+    if (total) {
+      var rp = new Float32Array(total);
+      var ru = new Float32Array(total / 3 * 2);
+      var rc = new Uint8Array(total);
+      var rn = new Int8Array(total);
+      var vc = 0, mats = [], groups = [];
+      roofMatTex = [];
+      for (var k = 0; k < 3; k++) {
+        var bk = buckets[k];
+        if (!bk.v.length) continue;
+        var nv = bk.v.length / 3;
+        rp.set(bk.v, vc * 3);
+        ru.set(bk.u, vc * 2);
+        rc.set(bk.c, vc * 3);
+        for (var q = 0; q < nv * 3; q++) rn[vc * 3 + q] = (bk.n[q] * 127) | 0;
+        var m = bk.tex
+          ? new THREE.MeshLambertMaterial({ map: bk.tex, fog: true, side: THREE.DoubleSide })
+          : new THREE.MeshLambertMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide });
+        if (bk.tex) roofMatTex.push(m); else roofMatFlat = m;
+        groups.push([vc, nv, mats.length]);
+        mats.push(m);
+        vc += nv;
+        bk.v = bk.u = bk.c = bk.n = null;
+      }
+      var rg = new THREE.BufferGeometry();
+      rg.setAttribute("position", new THREE.BufferAttribute(rp, 3));
+      rg.setAttribute("uv", new THREE.BufferAttribute(ru, 2));
+      rg.setAttribute("color", new THREE.BufferAttribute(rc, 3, true));
+      rg.setAttribute("normal", new THREE.BufferAttribute(rn, 3, true));
+      for (var gI = 0; gI < groups.length; gI++) rg.addGroup(groups[gI][0], groups[gI][1], groups[gI][2]);
+      rg.computeBoundingSphere();
+      var roofMesh = new THREE.Mesh(rg, mats);
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      cityGroup.add(roofMesh);
+    }
+    scene.add(cityGroup);
+    if (renderer) renderer.shadowMap.needsUpdate = true;   // city just appeared
+    // no hand-built London Eye: OSM models it properly as ~337 building:parts
+    // (every pod, spoke and rim segment), which is far better than anything
+    // approximated here. Its container outline is stripped in the data pass.
+    done && done();
+  }
+
+  // time-sliced: keep each tick under a frame so the page stays responsive
+  function step() {
+    var t0 = performance.now();
+    while (bi < B.length && performance.now() - t0 < 22) oneBuilding(bi++);
+    boot("building London  " + bi.toLocaleString() + " / " + B.length.toLocaleString(),
+      18 + 12 * bi / B.length);
+    if (bi < B.length) setTimeout(step, 0);
+    else finish();
+  }
+  step();
+}
+
+/* ------------------------------------------------------------ airport pins
+   Heathrow is 22 km west and Farnborough 48 km south west, both far enough
+   that earth curvature drops them below eye level, so each pin is a tall beam
+   plus an always-legible HTML tag. */
+var AIRPORTS = [
+  { icao: "EGLL", iata: "LHR", name: "Heathrow", lat: 51.4706, lon: -0.461941, col: 0xffd166 },
+  { icao: "EGLF", iata: "FAB", name: "Farnborough", lat: 51.2758, lon: -0.7763, col: 0x7ee0a0 }
+];
+
+function buildAirportPins() {
+  for (var i = 0; i < AIRPORTS.length; i++) {
+    var a = AIRPORTS[i];
+    var l = toLocal(a.lat, a.lon);
+    var d = Math.hypot(l.x, l.z);
+    var yBase = -curveDrop(d);
+    var H = clamp(d * 0.028, 260, 900);      // tall enough to clear the horizon
+    a.x = l.x; a.z = l.z; a.d = d; a.yTop = yBase + H;
+
+    var g = new THREE.Group();
+    var beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(9, d * 0.0016), Math.max(9, d * 0.0016), H, 6),
+      new THREE.MeshBasicMaterial({ color: a.col, transparent: true, opacity: 0.30, fog: true })
+    );
+    beam.position.y = H / 2;
+    g.add(beam);
+    var ring = new THREE.Mesh(
+      new THREE.RingGeometry(d * 0.010, d * 0.013, 40),
+      new THREE.MeshBasicMaterial({ color: a.col, transparent: true, opacity: 0.42,
+        fog: true, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 6;
+    g.add(ring);
+    var knob = new THREE.Mesh(
+      new THREE.SphereGeometry(Math.max(26, d * 0.0045), 10, 8),
+      new THREE.MeshBasicMaterial({ color: a.col, fog: true })
+    );
+    knob.position.y = H;
+    g.add(knob);
+    g.position.set(l.x, yBase, l.z);
+    scene.add(g);
+
+    var tag = document.createElement("div");
+    tag.className = "apin";
+    tag.innerHTML = '<b>' + a.iata + '</b><span>' + a.name + '</span><i>' +
+      (d / NM).toFixed(0) + ' nm</i>';
+    labelHost.appendChild(tag);
+    a.tag = tag;
+  }
+}
+
+function updAirportPins() {
+  for (var i = 0; i < AIRPORTS.length; i++) {
+    var a = AIRPORTS[i];
+    if (!a.tag) continue;
+    proj.set(a.x, a.yTop, a.z).project(cam);
+    _pos.set(a.x - cam.position.x, a.yTop - cam.position.y, a.z - cam.position.z);
+    var facing = _pos.dot(_camDir) > 0;
+    var sx = (proj.x * 0.5 + 0.5) * innerWidth;
+    var sy = (-proj.y * 0.5 + 0.5) * innerHeight;
+    if (!facing || sx < -60 || sx > innerWidth + 60 || sy < 0 || sy > innerHeight) {
+      a.tag.style.display = "none"; continue;
+    }
+    a.tag.style.display = "flex";
+    a.tag.style.left = sx.toFixed(0) + "px";
+    a.tag.style.top = sy.toFixed(0) + "px";
+  }
+}
+
+/* =========================================================== aircraft mesh */
+var geoCache = {};
+var MAT = {
+  body: new THREE.MeshLambertMaterial({ color: 0xf2f5f9, fog: true }),
+  bodyDk: new THREE.MeshLambertMaterial({ color: 0xdfe6ee, fog: true }),
+  wing: new THREE.MeshLambertMaterial({ color: 0xe4eaf1, fog: true }),
+  eng: new THREE.MeshLambertMaterial({ color: 0x9fa9b4, fog: true }),
+  tail: new THREE.MeshLambertMaterial({ color: 0x5f7fb0, fog: true }),
+  glass: new THREE.MeshLambertMaterial({ color: 0x2b3d55, fog: true }),
+  rotor: new THREE.MeshBasicMaterial({ color: 0x8fa0b2, fog: true, transparent: true, opacity: 0.42,
+    side: THREE.DoubleSide }),
+  sel: new THREE.MeshLambertMaterial({ color: 0xffd166, fog: true })
+};
+
+function typeSpec(p) {
+  var t = (p.t || "").toUpperCase();
+  if (TYPES[t]) return TYPES[t];
+  if (t.length === 4) {
+    var fam = t.slice(0, 3);
+    for (var k in TYPES) if (k.slice(0, 3) === fam) return TYPES[k];
+  }
+  if (p.category && CAT[p.category]) return CAT[p.category];
+  return [35, 32, "jet"];
+}
+
+/* Parametric airframe. Nose points -Z, right wing +X, up +Y. */
+function buildAircraft(spec) {
+  var L = spec[0], W = spec[1], kind = spec[2];
+  var key = kind + "|" + L.toFixed(0) + "|" + W.toFixed(0);
+  if (geoCache[key]) return geoCache[key].clone();
+
+  var g = new THREE.Group();
+  var D = kind === "heli" ? L * 0.16 : Math.max(1.1, L * (kind === "wide" || kind === "quad" ? 0.098 : 0.11));
+
+  function add(geo, mat, x, y, z, rx, ry, rz, sx, sy, sz) {
+    var m = new THREE.Mesh(geo, mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz;
+    if (sx || sy || sz) m.scale.set(sx || 1, sy || 1, sz || 1);
+    g.add(m); return m;
+  }
+
+  if (kind === "heli" || kind === "heli2") {
+    // cabin
+    add(new THREE.SphereGeometry(D * 1.05, 12, 9), MAT.body, 0, 0, -L * 0.20, 0, 0, 0, 1, 0.92, 1.55);
+    add(new THREE.SphereGeometry(D * 0.80, 10, 8), MAT.glass, 0, D * 0.06, -L * 0.34, 0, 0, 0, 0.96, 0.82, 1.15);
+    // tail boom
+    add(new THREE.CylinderGeometry(D * 0.20, D * 0.09, L * 0.60, 8), MAT.body,
+      0, D * 0.12, L * 0.26, Math.PI / 2);
+    // fin + horizontal stabiliser
+    add(new THREE.BoxGeometry(0.25, D * 1.05, D * 0.9), MAT.tail, 0, D * 0.62, L * 0.50);
+    add(new THREE.BoxGeometry(W * 0.24, 0.2, D * 0.6), MAT.tail, 0, D * 0.20, L * 0.47);
+    // skids
+    add(new THREE.BoxGeometry(0.25, 0.25, L * 0.42), MAT.eng, -D * 0.62, -D * 1.02, -L * 0.20);
+    add(new THREE.BoxGeometry(0.25, 0.25, L * 0.42), MAT.eng, D * 0.62, -D * 1.02, -L * 0.20);
+    // main rotor disc + blades
+    var disc = add(new THREE.CircleGeometry(W / 2, 28), MAT.rotor, 0, D * 1.30, -L * 0.16, -Math.PI / 2);
+    disc.name = "rotor";
+    for (var rb = 0; rb < (kind === "heli2" ? 3 : 4); rb++) {
+      add(new THREE.BoxGeometry(W * 0.5, 0.14, W * 0.035), MAT.bodyDk,
+        Math.cos(rb / 4 * Math.PI * 2) * W * 0.25, D * 1.30,
+        -L * 0.16 + Math.sin(rb / 4 * Math.PI * 2) * W * 0.25,
+        0, rb / 4 * Math.PI * 2);
+    }
+    add(new THREE.CylinderGeometry(D * 0.14, D * 0.14, D * 0.5, 6), MAT.eng, 0, D * 1.05, -L * 0.16);
+    // tail rotor
+    add(new THREE.CircleGeometry(W * 0.17, 14), MAT.rotor, D * 0.28, D * 0.55, L * 0.53, 0, Math.PI / 2);
+  } else if (kind === "balloon") {
+    add(new THREE.SphereGeometry(W * 0.5, 14, 12), MAT.tail, 0, W * 0.28, 0, 0, 0, 0, 1, 1.2, 1);
+    add(new THREE.BoxGeometry(W * 0.16, W * 0.14, W * 0.16), MAT.eng, 0, -W * 0.30, 0);
+  } else {
+    /* ---- fixed wing ---- */
+    var isProp = kind.indexOf("tprop") === 0 || kind === "piston" || kind === "pistontwin";
+    var isGlider = kind === "glider";
+    var highWing = kind === "piston" || kind === "tprop" || kind === "tprop4" || kind === "tprop1";
+    var wingY = highWing ? D * 0.55 : -D * 0.30;
+    var sweep = (kind === "jet" || kind === "wide" || kind === "quad" || kind === "biz" ||
+      kind === "tri" || kind === "mil") ? W * 0.17 : W * 0.03;
+    var taper = 0.34;
+
+    // fuselage: barrel, nose cone, upswept tail cone
+    // (rotation.x = +90 sends the cylinder's +Y end to +Z, i.e. aft, so the
+    //  fat radius goes on the bottom argument to keep the taper pointing back)
+    add(new THREE.CylinderGeometry(D * 0.5, D * 0.5, L * 0.56, 14), MAT.body, 0, 0, L * 0.02, Math.PI / 2);
+    add(new THREE.SphereGeometry(D * 0.5, 14, 10), MAT.body, 0, 0, -L * 0.26, 0, 0, 0, 1, 1, 1.9);
+    var tc = add(new THREE.CylinderGeometry(D * 0.13, D * 0.5, L * 0.32, 14), MAT.body,
+      0, D * 0.08, L * 0.44, Math.PI / 2);
+    tc.rotation.x = Math.PI / 2 - 0.045;
+    add(new THREE.SphereGeometry(D * 0.44, 12, 9), MAT.glass, 0, D * 0.12, -L * 0.36,
+      0, 0, 0, 0.92, 0.72, 1.5);
+
+    // wings: a tapered, swept panel per side, with a little dihedral
+    var wingSpan = W / 2 - D * 0.35;
+    var wRoot = L * (isGlider ? 0.10 : 0.19), wTip = wRoot * taper;
+    var wsh = new THREE.Shape();
+    wsh.moveTo(0, wRoot * 0.42); wsh.lineTo(wingSpan, wRoot * 0.42 - sweep);
+    wsh.lineTo(wingSpan, wRoot * 0.42 - sweep - wTip); wsh.lineTo(0, -wRoot * 0.58);
+    wsh.closePath();
+    var wGeo = new THREE.ExtrudeGeometry(wsh, { depth: Math.max(0.16, D * 0.11), bevelEnabled: false });
+    var dihedral = isGlider ? 0.06 : (highWing ? 0.02 : 0.075);
+    [1, -1].forEach(function (sign) {
+      var m = new THREE.Mesh(wGeo, MAT.wing);
+      // ZYX so the panel is laid flat first, then tipped up about world Z
+      m.rotation.order = "ZYX";
+      m.rotation.set(-Math.PI / 2, 0, sign * dihedral);
+      m.scale.x = sign;
+      m.position.set(sign * D * 0.34, wingY, 0);
+      g.add(m);
+    });
+
+    // tail
+    var thSpan = W * (kind === "wide" || kind === "quad" ? 0.38 : 0.36);
+    var tailZ = L * 0.44;
+    function tailPanel(sign) {
+      var span = thSpan / 2, root = L * 0.11, tip = root * 0.45;
+      var sh = new THREE.Shape();
+      sh.moveTo(0, root * 0.5); sh.lineTo(span, root * 0.5 - L * 0.045);
+      sh.lineTo(span, root * 0.5 - L * 0.045 - tip); sh.lineTo(0, -root * 0.5);
+      sh.closePath();
+      var geo = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.12, D * 0.07), bevelEnabled: false });
+      var m = new THREE.Mesh(geo, MAT.tail);
+      m.rotation.x = -Math.PI / 2; m.scale.x = sign;
+      m.position.set(sign * D * 0.16, D * 0.18, tailZ);
+      g.add(m);
+    }
+    var tTail = kind === "biz" || kind === "tprop" || kind === "tri";
+    var finH = L * (kind === "biz" ? 0.20 : 0.17);
+    if (tTail) {
+      var shf = new THREE.Shape();
+      shf.moveTo(0, 0); shf.lineTo(finH * 0.62, finH); shf.lineTo(finH * 1.18, finH);
+      shf.lineTo(finH * 0.72, 0); shf.closePath();
+      var fDep = Math.max(0.12, D * 0.09);
+      var fg = new THREE.ExtrudeGeometry(shf, { depth: fDep, bevelEnabled: false });
+      var fin = new THREE.Mesh(fg, MAT.tail);
+      fin.rotation.y = -Math.PI / 2;      // sweeps aft as it rises
+      fin.position.set(fDep / 2, D * 0.22, tailZ - finH * 0.5);
+      g.add(fin);
+      // stabiliser on top of the fin
+      var thSpan2 = thSpan;
+      var sh2 = new THREE.Shape();
+      sh2.moveTo(0, L * 0.05); sh2.lineTo(thSpan2 / 2, L * 0.02);
+      sh2.lineTo(thSpan2 / 2, -L * 0.02); sh2.lineTo(0, -L * 0.05); sh2.closePath();
+      var g2 = new THREE.ExtrudeGeometry(sh2, { depth: Math.max(0.1, D * 0.06), bevelEnabled: false });
+      [1, -1].forEach(function (s) {
+        var m2 = new THREE.Mesh(g2, MAT.tail);
+        m2.rotation.x = -Math.PI / 2; m2.scale.x = s;
+        m2.position.set(0, D * 0.22 + finH, tailZ - finH * 0.15);
+        g.add(m2);
+      });
+    } else {
+      tailPanel(1); tailPanel(-1);
+      var shf2 = new THREE.Shape();
+      shf2.moveTo(0, 0); shf2.lineTo(finH * 0.55, finH); shf2.lineTo(finH * 1.10, finH);
+      shf2.lineTo(finH * 0.95, 0); shf2.closePath();
+      var fDep2 = Math.max(0.12, D * 0.10);
+      var fg2 = new THREE.ExtrudeGeometry(shf2, { depth: fDep2, bevelEnabled: false });
+      var fin2 = new THREE.Mesh(fg2, MAT.tail);
+      fin2.rotation.y = -Math.PI / 2;     // sweeps aft as it rises
+      fin2.position.set(fDep2 / 2, D * 0.30, tailZ - finH * 0.55);
+      g.add(fin2);
+    }
+
+    // engines
+    var nEng = kind === "quad" ? 4 : (kind === "tprop4" ? 4 : (kind === "piston" || kind === "tprop1" ? 1 :
+      (isGlider ? 0 : 2)));
+    var podR = D * (kind === "wide" ? 0.40 : 0.30);
+    var podL = L * 0.14;
+    if (kind === "biz") {
+      // rear fuselage mounted
+      [1, -1].forEach(function (s) {
+        add(new THREE.CylinderGeometry(podR * 0.85, podR * 0.95, podL, 10), MAT.eng,
+          s * D * 0.80, D * 0.34, L * 0.30, Math.PI / 2);
+      });
+    } else if (kind === "tri") {
+      [1, -1].forEach(function (s) {
+        add(new THREE.CylinderGeometry(podR * 0.9, podR, podL, 10), MAT.eng,
+          s * W * 0.20, wingY - D * 0.34, -L * 0.02 + sweep * 0.5, Math.PI / 2);
+      });
+      add(new THREE.CylinderGeometry(podR * 0.9, podR, podL, 10), MAT.eng, 0, D * 0.55, L * 0.34, Math.PI / 2);
+    } else if (nEng > 0 && !isProp) {
+      var pos = nEng === 4 ? [0.20, 0.36] : [0.27];
+      pos.forEach(function (fr, ix) {
+        [1, -1].forEach(function (s) {
+          add(new THREE.CylinderGeometry(podR * 0.88, podR, podL, 10), MAT.eng,
+            s * W * fr, wingY - D * 0.30, -L * 0.03 + sweep * (fr / 0.3) * 0.6, Math.PI / 2);
+        });
+      });
+    } else if (isProp && nEng >= 2) {
+      var pfr = nEng === 4 ? [0.18, 0.32] : [0.22];
+      pfr.forEach(function (fr) {
+        [1, -1].forEach(function (s) {
+          add(new THREE.CylinderGeometry(D * 0.22, D * 0.26, L * 0.16, 8), MAT.eng,
+            s * W * fr, wingY + D * 0.06, -L * 0.06, Math.PI / 2);
+          var d2 = add(new THREE.CircleGeometry(L * 0.10, 12), MAT.rotor,
+            s * W * fr, wingY + D * 0.06, -L * 0.15, 0, 0, 0);
+          d2.name = "prop";
+        });
+      });
+    } else if (nEng === 1) {
+      var d3 = add(new THREE.CircleGeometry(L * 0.13, 14), MAT.rotor, 0, 0, -L * 0.40);
+      d3.name = "prop";
+      add(new THREE.CylinderGeometry(D * 0.12, D * 0.06, D * 0.4, 6), MAT.eng, 0, 0, -L * 0.40, Math.PI / 2);
+      if (kind === "piston" || kind === "tprop1") {
+        // fixed gear hint
+        add(new THREE.BoxGeometry(0.16, D * 0.5, 0.16), MAT.eng, D * 0.5, -D * 0.55, -L * 0.05);
+        add(new THREE.BoxGeometry(0.16, D * 0.5, 0.16), MAT.eng, -D * 0.5, -D * 0.55, -L * 0.05);
+      }
+    }
+  }
+
+  geoCache[key] = bakeGroup(g);
+  return geoCache[key];
+}
+
+/* Flatten a built Group into ONE non-indexed geometry with baked vertex
+   colours. Everything after this point is instanced, so the whole fleet of a
+   given type costs a single draw call instead of ~10 meshes per aircraft. */
+var _bv = new THREE.Vector3(), _bn = new THREE.Vector3(), _bm3 = new THREE.Matrix3();
+function bakeGroup(group) {
+  group.updateMatrixWorld(true);
+  var pos = [], nor = [], col = [];
+  group.traverse(function (o) {
+    if (!o.isMesh) return;
+    var g = o.geometry, pa = g.attributes.position, na = g.attributes.normal, ia = g.index;
+    if (!pa) return;
+    var m = o.matrixWorld;
+    _bm3.getNormalMatrix(m);
+    var c = o.material && o.material.color ? o.material.color : null;
+    var cr = c ? c.r : 1, cg = c ? c.g : 1, cb = c ? c.b : 1;
+    if (o.material && o.material.transparent && o.material.opacity < 1) {
+      // rotor / prop discs: bake the translucency in as a pale wash
+      var a = o.material.opacity;
+      cr = cr * a + 0.42 * (1 - a); cg = cg * a + 0.46 * (1 - a); cb = cb * a + 0.52 * (1 - a);
+    }
+    var cnt = ia ? ia.count : pa.count;
+    for (var i = 0; i < cnt; i++) {
+      var vi = ia ? ia.getX(i) : i;
+      _bv.fromBufferAttribute(pa, vi).applyMatrix4(m);
+      pos.push(_bv.x, _bv.y, _bv.z);
+      if (na) {
+        _bn.fromBufferAttribute(na, vi).applyMatrix3(_bm3).normalize();
+        nor.push(_bn.x, _bn.y, _bn.z);
+      } else nor.push(0, 1, 0);
+      col.push(cr, cg, cb);
+    }
+    g.dispose();
+  });
+  var out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  out.computeBoundingSphere();
+  return out;
+}
+
+/* ---- instanced fleets: one InstancedMesh per distinct airframe shape ---- */
+var fleets = new Map();
+var fleetMat = null;
+
+function fleetFor(spec) {
+  var key = spec[2] + "|" + Math.round(spec[0]) + "|" + Math.round(spec[1]);
+  var f = fleets.get(key);
+  if (f) return f;
+  if (!fleetMat) {
+    fleetMat = new THREE.MeshLambertMaterial({ vertexColors: true, fog: true });
+  }
+  f = { geo: buildAircraft(spec), cap: 0, mesh: null, n: 0 };
+  fleets.set(key, f);
+  growFleet(f, 16);
+  return f;
+}
+
+function growFleet(f, cap) {
+  if (f.mesh) { scene.remove(f.mesh); f.mesh.dispose(); }
+  if (f.glow) { scene.remove(f.glow); f.glow.dispose(); }
+  f.cap = cap;
+  var w = new THREE.Color(1, 1, 1);
+
+  // outline shell: the same hull, inflated slightly and drawn back faces only,
+  // which leaves a bright rim around each aircraft so it reads against the city
+  if (!glowMat) {
+    glowMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, side: THREE.BackSide, transparent: true,
+      opacity: 0.55, depthWrite: false, fog: true, vertexColors: false
+    });
+  }
+  f.glow = new THREE.InstancedMesh(f.geo, glowMat, cap);
+  f.glow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  f.glow.frustumCulled = false;
+  f.glow.count = 0;
+  f.glow.renderOrder = 2;
+  for (var j = 0; j < cap; j++) f.glow.setColorAt(j, w);
+  scene.add(f.glow);
+
+  f.mesh = new THREE.InstancedMesh(f.geo, fleetMat, cap);
+  f.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  f.mesh.frustumCulled = false;
+  f.mesh.count = 0;
+  f.mesh.renderOrder = 3;
+  // allocate the per-instance colour buffer up front so selection can tint
+  for (var i = 0; i < cap; i++) f.mesh.setColorAt(i, w);
+  scene.add(f.mesh);
+}
+var glowMat = null;
+
+/* =========================================================== live traffic */
+var planes = new Map();
+var selHex = null, hoverHex = null;
+var lastFeed = 0, feedFails = 0, firstData = false;
+
+var FEED = function (nm) {
+  return "https://api.airplanes.live/v2/point/" + CFG.lat.toFixed(4) + "/" +
+    CFG.lon.toFixed(4) + "/" + Math.round(nm);
+};
+
+function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+function altM(a) {
+  if (a && a.alt_geom != null && isFinite(a.alt_geom)) return a.alt_geom * FT;
+  if (a && typeof a.alt_baro === "number") return a.alt_baro * FT;
+  return 0;   // "ground"
+}
+
+function poll() {
+  var url = FEED(Math.max(rangeNm + 8, 12));
+  fetch(url, { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (j) {
+      var list = j.ac || j.aircraft || [];
+      ingest(list);
+      lastFeed = Date.now(); feedFails = 0;
+      if (!firstData) {
+        firstData = true;
+        boot("live traffic acquired", 100);
+        setTimeout(function () { $("boot").classList.add("gone"); }, 550);
+        toast(list.length + " aircraft in range");
+      }
+    })
+    .catch(function (e) {
+      feedFails++;
+      if (!firstData) {
+        bootFail("Could not reach the live ADS-B feed (" + e.message + ").<br>" +
+          "Check the network, then reload. The 3D view will still work without traffic.");
+        boot("no feed, showing city only", 100);
+        setTimeout(function () { $("boot").classList.add("gone"); }, 2600);
+        firstData = true;
+      }
+    });
+}
+
+function ingest(list) {
+  var now = performance.now();
+  var seen = new Set();
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i];
+    if (!a.hex || a.lat == null || a.lon == null) continue;
+    var hex = a.hex.toLowerCase().replace(/^~/, "");
+    seen.add(hex);
+    var p = planes.get(hex);
+    if (!p) {
+      p = {
+        hex: hex, trail: [], mesh: null, tag: null, born: now,
+        info: null, infoState: 0, spec: null, vx: 0, vy: 0, vz: 0
+      };
+      planes.set(hex, p);
+    }
+    // previous rendered position becomes the smoothing anchor
+    var prev = p.pos ? { x: p.pos.x, y: p.pos.y, z: p.pos.z } : null;
+
+    p.raw = a;
+    p.callsign = (a.flight || "").trim();
+    p.t = a.t || "";
+    p.desc = a.desc || "";
+    p.reg = a.r || "";
+    p.category = a.category || "";
+    p.lat = a.lat; p.lon = a.lon;
+    p.alt = altM(a) - CFG.groundAMSL;
+    p.onGround = (a.alt_baro === "ground");
+    p.gs = num(a.gs) || 0;
+    p.track = num(a.track) != null ? a.track : (num(a.true_heading) != null ? a.true_heading : 0);
+    p.roll = num(a.roll) || 0;
+    p.vs = num(a.baro_rate) != null ? a.baro_rate : (num(a.geom_rate) || 0);
+    p.squawk = a.squawk || "";
+    p.fixT = now;
+    p.seenPos = num(a.seen_pos) || 0;
+
+    computeTarget(p, 0);
+    if (prev) {
+      p.smooth = { x: prev.x - p.pos.x, y: prev.y - p.pos.y, z: prev.z - p.pos.z, t: now };
+    }
+    if (!p.spec) p.spec = typeSpec(p);
+    // the callsign often turns up a few seconds after the first position, so
+    // re-ask once it appears, otherwise the route would stay blank forever
+    var csChanged = p.callsign && p.lookedCs !== p.callsign;
+    var noRoute = !p.info || (!p.info.o && !p.info.d);
+    if (p.infoState === 0 || (csChanged && noRoute && p.infoState === 2)) queueLookup(p);
+  }
+  // retire anything not heard for 30 s
+  planes.forEach(function (p, hex) {
+    if (!seen.has(hex) && now - p.fixT > 30000) dropPlane(hex, p);
+  });
+  var known = 0;
+  planes.forEach(function (p) { if (p.infoState === 2) known++; });
+  $("ncount").textContent = list.length + "  (" + known + " id'd)";
+}
+
+function dropPlane(hex, p) {
+  if (p.trailLine) { scene.remove(p.trailLine); p.trailLine.geometry.dispose(); }
+  if (p.tag && p.tag.parentNode) p.tag.parentNode.removeChild(p.tag);
+  if (p.leader && p.leader.g.parentNode) p.leader.g.parentNode.removeChild(p.leader.g);
+  planes.delete(hex);
+  if (selHex === hex) { selHex = null; $("card").classList.remove("show"); }
+}
+
+/* dead reckoning from the last fix */
+function computeTarget(p, dtMs) {
+  var dt = (p.fixT != null ? (performance.now() - p.fixT) : 0) / 1000 + p.seenPos;
+  var spd = p.gs * NM / 3600;                       // m/s
+  var trk = p.track * Math.PI / 180;
+  var dLat = (spd * Math.cos(trk) * dt) / M_LAT;
+  var dLon = (spd * Math.sin(trk) * dt) / M_LON;
+  var lat = p.lat + dLat, lon = p.lon + dLon;
+  var l = toLocal(lat, lon);
+  var d = Math.hypot(l.x, l.z);
+  var alt = p.alt + (p.vs * FT / 60) * dt;
+  p.pos = { x: l.x, y: Math.max(2, alt) - curveDrop(d), z: l.z, d: d, alt: alt };
+}
+
+/* ------------------------------------------------- adsbdb enrichment queue */
+// the airport filter can only classify an aircraft once its route is known, so
+// enrichment throughput matters much more than it did when it was cosmetic
+var lookQ = [], looking = 0, LOOK_MAX = 6, LOOK_BURST = 3;
+var infoCache = new Map();
+try {
+  var stored = localStorage.getItem("bbfv_info_v1");
+  if (stored) {
+    var o = JSON.parse(stored);
+    for (var k in o) infoCache.set(k, o[k]);
+  }
+} catch (e) {}
+var saveTimer = null;
+function persistCache() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    try {
+      var o = {}, n = 0;
+      infoCache.forEach(function (v, k) { if (n++ < 4000) o[k] = v; });
+      localStorage.setItem("bbfv_info_v1", JSON.stringify(o));
+    } catch (e) {}
+  }, 4000);
+}
+
+function cacheKey(p) { return p.hex + "|" + (p.callsign || ""); }
+
+function queueLookup(p) {
+  var key = cacheKey(p);
+  p.lookedCs = p.callsign || "";
+  if (infoCache.has(key)) {
+    p.info = infoCache.get(key); p.infoState = 2;
+    p.tagDirty = true;
+    if (selHex === p.hex) fillCard(p);
+    return;
+  }
+  p.infoState = 1;
+  if (lookQ.indexOf(p) < 0) lookQ.push(p);
+}
+
+var lastDispatch = 0, backoffUntil = 0;
+function pumpLookups() {
+  var now = performance.now();
+  if (!lookQ.length || looking >= LOOK_MAX) return;
+  if (now < backoffUntil || now - lastDispatch < 90) return;   // be kind to adsbdb
+  // nearest first, so what the user is looking at fills in first
+  lookQ.sort(function (a, b) {
+    if (selHex === a.hex) return -1;
+    if (selHex === b.hex) return 1;
+    return (a.pos ? a.pos.d : 1e9) - (b.pos ? b.pos.d : 1e9);
+  });
+  var sent = 0;
+  while (looking < LOOK_MAX && lookQ.length && sent < LOOK_BURST) {
+    var p = lookQ.shift();
+    if (!planes.has(p.hex)) continue;
+    // skip anything currently out of the display range, it can wait
+    if (p.pos && p.pos.d > rangeNm * NM * 1.15 && selHex !== p.hex) { p.infoState = 0; continue; }
+    lastDispatch = now;
+    doLookup(p);
+    sent++;
+  }
+}
+
+function doLookup(p) {
+  looking++;
+  var key = cacheKey(p);
+  var cs = (p.callsign || "").replace(/[^A-Z0-9]/gi, "");
+  var url = "https://api.adsbdb.com/v0/aircraft/" + p.hex + (cs ? "?callsign=" + cs : "");
+  fetch(url, { cache: "force-cache" })
+    .then(function (r) {
+      if (r.status === 429) { backoffUntil = performance.now() + 20000; throw new Error("rate limited"); }
+      return r.ok ? r.json() : null;
+    })
+    .then(function (j) {
+      var out = {};
+      var resp = j && j.response;
+      var ac = resp && resp.aircraft;
+      var fr = resp && resp.flightroute;
+      if (ac) {
+        out.mfr = ac.manufacturer || "";
+        out.mdl = ac.type || "";
+        out.icao = ac.icao_type || "";
+        out.reg = ac.registration || "";
+        out.owner = ac.registered_owner || "";
+        out.ownerCty = ac.registered_owner_country_name || "";
+        out.flag = ac.registered_owner_operator_flag_code || "";
+        out.photo = ac.url_photo_thumbnail || "";
+      }
+      if (fr) {
+        if (fr.airline) {
+          out.airline = fr.airline.name || "";
+          out.airlineCty = fr.airline.country || "";
+          out.iata = fr.airline.iata || "";
+        }
+        out.csIata = fr.callsign_iata || "";
+        out.csIcao = fr.callsign_icao || "";
+        out.num = fr.number || "";
+        if (fr.origin) {
+          out.o = fr.origin.iata_code || fr.origin.icao_code || "";
+          out.oIcao = fr.origin.icao_code || "";
+          out.oName = fr.origin.name || "";
+          out.oCity = fr.origin.municipality || "";
+          out.oCty = fr.origin.country_name || "";
+          out.oLat = fr.origin.latitude; out.oLon = fr.origin.longitude;
+        }
+        if (fr.destination) {
+          out.d = fr.destination.iata_code || fr.destination.icao_code || "";
+          out.dIcao = fr.destination.icao_code || "";
+          out.dName = fr.destination.name || "";
+          out.dCity = fr.destination.municipality || "";
+          out.dCty = fr.destination.country_name || "";
+        }
+      }
+      infoCache.set(key, out); persistCache();
+      p.info = out; p.infoState = 2; p.tagDirty = true;
+      if (selHex === p.hex) fillCard(p);
+    })
+    .catch(function () {
+      // a network hiccup or a rate limit is not an answer, so do not cache it
+      p.infoState = 0;
+    })
+    .then(function () { looking--; });
+}
+
+/* =========================================================== label overlay */
+var labelHost = $("labels"), leaderSvg = $("leaders");
+var proj = new THREE.Vector3();
+
+function airlineOf(p) {
+  if (p.info && p.info.airline) return p.info.airline;
+  var cs = (p.callsign || "").toUpperCase();
+  var m = cs.match(/^([A-Z]{3})(\d.*)$/);
+  if (m && AIRLINE[m[1]]) return AIRLINE[m[1]];
+  if (p.info && p.info.owner) return p.info.owner;
+  if (cs && /^[A-Z]-?[A-Z]{4}$/.test(cs.replace("-", ""))) return "Private / general aviation";
+  return "";
+}
+function flightNoOf(p) {
+  var i = p.info || {};
+  if (i.csIata && i.num) return i.csIata + "  (" + (i.csIcao || p.callsign) + ")";
+  if (i.csIata) return i.csIata;
+  return (p.callsign || "").trim() || (p.reg || "");
+}
+function modelOf(p) {
+  var i = p.info || {};
+  if (i.mfr && i.mdl) return { mfr: i.mfr, mdl: i.mdl };
+  var d = (p.desc || "").trim();
+  if (d) {
+    var mfr = guessMfr(p.t, d);
+    var mdl = d;
+    if (mfr && d.toUpperCase().indexOf(mfr.toUpperCase()) === 0) mdl = d.slice(mfr.length).trim();
+    return { mfr: mfr || "", mdl: cap(mdl) || d };
+  }
+  return { mfr: guessMfr(p.t, ""), mdl: p.t || "unknown" };
+}
+
+/* Readable marketing names for the ICAO type codes, so a chip reads
+   "BA  777-300ER" rather than "BAW  B77W". */
+var NICE_TYPE = {
+  A318:"A318", A319:"A319", A19N:"A319neo", A320:"A320", A20N:"A320neo",
+  A321:"A321", A21N:"A321neo", A332:"A330-200", A333:"A330-300",
+  A338:"A330-800", A339:"A330-900", A342:"A340-200", A343:"A340-300",
+  A345:"A340-500", A346:"A340-600", A359:"A350-900", A35K:"A350-1000",
+  A388:"A380", A306:"A300-600", A310:"A310", BCS1:"A220-100", BCS3:"A220-300",
+  B712:"717", B733:"737-300", B734:"737-400", B735:"737-500", B736:"737-600",
+  B737:"737-700", B738:"737-800", B739:"737-900", B37M:"737 MAX 7",
+  B38M:"737 MAX 8", B39M:"737 MAX 9", B3XM:"737 MAX 10",
+  B741:"747-100", B742:"747-200", B743:"747-300", B744:"747-400", B748:"747-8",
+  B752:"757-200", B753:"757-300", B762:"767-200", B763:"767-300",
+  B764:"767-400", B772:"777-200", B773:"777-300", B77L:"777-200LR",
+  B77W:"777-300ER", B778:"777-8", B779:"777-9", B788:"787-8", B789:"787-9",
+  B78X:"787-10", MD11:"MD-11", MD82:"MD-82", MD83:"MD-83", MD88:"MD-88",
+  E170:"E170", E75L:"E175", E75S:"E175", E190:"E190", E195:"E195",
+  E290:"E190-E2", E295:"E195-E2", E135:"ERJ-135", E145:"ERJ-145",
+  CRJ2:"CRJ-200", CRJ7:"CRJ-700", CRJ9:"CRJ-900", CRJX:"CRJ-1000",
+  DH8D:"Dash 8 Q400", DH8C:"Dash 8-300", AT72:"ATR 72", AT75:"ATR 72-500",
+  AT76:"ATR 72-600", AT43:"ATR 42", AT45:"ATR 42-500", SF34:"Saab 340",
+  SB20:"Saab 2000", JS41:"Jetstream 41", RJ85:"RJ85", RJ1H:"RJ100",
+  B462:"BAe 146-200", B463:"BAe 146-300", F70:"Fokker 70", F100:"Fokker 100",
+  SU95:"Superjet 100", C208:"Caravan", PC12:"PC-12", PC24:"PC-24",
+  GLF5:"G550", GLF6:"G650", GL7T:"G700", GLEX:"Global Express",
+  CL60:"Challenger 600", CL35:"Challenger 350", CL30:"Challenger 300",
+  C56X:"Citation XLS", C68A:"Citation Latitude", C700:"Citation Longitude",
+  C750:"Citation X", C25A:"CJ2", C25B:"CJ3", C25C:"CJ4", C525:"CitationJet",
+  E55P:"Phenom 300", E50P:"Phenom 100", LJ45:"Learjet 45", LJ60:"Learjet 60",
+  F2TH:"Falcon 2000", FA7X:"Falcon 7X", FA8X:"Falcon 8X", H25B:"Hawker 800",
+  BE20:"King Air 200", B350:"King Air 350", TBM9:"TBM 900",
+  C172:"Cessna 172", C152:"Cessna 152", C182:"Cessna 182", SR22:"Cirrus SR22",
+  P28A:"Piper PA-28", DA40:"Diamond DA40", DA42:"Diamond DA42",
+  EC35:"H135", EC45:"H145", H145:"H145", H135:"H135", H125:"H125",
+  A109:"AW109", A139:"AW139", A169:"AW169", B407:"Bell 407", B429:"Bell 429",
+  B505:"Bell 505", R44:"Robinson R44", R22:"Robinson R22", R66:"Robinson R66",
+  S76:"S-76", S92:"S-92", AS50:"AS350", EC30:"H130", EC20:"EC120",
+  A400:"A400M", C130:"C-130", C30J:"C-130J", C17:"C-17", K35R:"KC-135",
+  A124:"An-124", EUFI:"Typhoon", HAWK:"Hawk", F35:"F-35", F15:"F-15"
+};
+function shortType(p) {
+  var t = (p.t || "").toUpperCase();
+  if (NICE_TYPE[t]) return NICE_TYPE[t];
+  var i = p.info;
+  if (i && i.mdl) {
+    // tidy adsbdb strings like "737NG 800/W" or "A321 251NXSL"
+    var m = i.mdl.replace(/\s*\/.*$/, "").trim();
+    var mm = m.match(/^(A\d{3}|B?7\d{2}|E\d{3})\b/);
+    if (mm) return mm[1].replace(/^B/, "");
+    if (m.length <= 14) return m;
+  }
+  return t || "unknown";
+}
+function airlineCode(p) {
+  var i = p.info;
+  if (i && i.iata) return i.iata;
+  var cs = (p.callsign || "").toUpperCase();
+  var m = cs.match(/^([A-Z]{3})\d/);
+  if (m) return m[1];
+  if (p.reg) return p.reg;
+  return cs || p.hex.toUpperCase();
+}
+
+function mkTag() {
+  var d = document.createElement("div");
+  d.className = "tag";
+  d.innerHTML =
+    '<div class="cmp"><b class="c-al"></b><span class="c-ty"></span></div>' +
+    '<div class="c-rt"></div>' +
+    '<div class="full">' +
+      '<div class="r1"><span class="cs"></span><span class="al"></span></div>' +
+      '<div class="ap"></div><div class="ac"></div><div class="nm"></div>' +
+    '</div>' +
+    '<div class="kv"></div>';
+  labelHost.appendChild(d);
+  return d;
+}
+var SVGNS = "http://www.w3.org/2000/svg";
+function mkLeader() {
+  var g = document.createElementNS(SVGNS, "g");
+  var l = document.createElementNS(SVGNS, "polyline");
+  l.setAttribute("fill", "none");
+  l.setAttribute("stroke-width", "1.1");
+  var c = document.createElementNS(SVGNS, "circle");
+  c.setAttribute("r", "4.5");
+  c.setAttribute("fill", "none");
+  c.setAttribute("stroke-width", "1.3");
+  g.appendChild(l); g.appendChild(c);
+  leaderSvg.appendChild(g);
+  return { g: g, line: l, dot: c };
+}
+
+/* Screen y of the true horizon, including the ~0.29 degree dip you get from
+   standing 97 m up. Labels are kept above this line so they sit in open sky
+   instead of disappearing into the rooftops. */
+function horizonY() {
+  var focal = (innerHeight / 2) / Math.tan(fov * Math.PI / 360);
+  var dip = Math.sqrt(2 * EYE_Y / CFG.R_REFRACT);
+  return innerHeight / 2 - focal * Math.tan(pitch - dip);
+}
+
+function fillTag(p) {
+  var d = p.tag, i = p.info || {};
+
+  // compact chip: airline, aircraft, route
+  d.querySelector(".c-al").textContent = airlineCode(p);
+  d.querySelector(".c-ty").textContent = shortType(p);
+  var crt = d.querySelector(".c-rt");
+  if (i.o || i.d) {
+    crt.className = "c-rt";
+    crt.innerHTML = (i.o || "???") + "<i>&#8594;</i>" + (i.d || "???");
+  } else {
+    crt.className = "c-rt none";
+    crt.textContent = p.infoState === 1 ? "route…" : "no route filed";
+  }
+
+  // expanded detail, only rendered while this aircraft is selected
+  var mm = modelOf(p);
+  d.querySelector(".cs").textContent = (p.callsign || p.reg || p.hex.toUpperCase());
+  d.querySelector(".al").textContent = airlineOf(p);
+  d.querySelector(".ap").textContent =
+    (i.oCity || i.oName || "") + (i.dCity ? "  →  " + i.dCity : "");
+  d.querySelector(".ac").innerHTML = (mm.mfr ? "<b>" + mm.mfr + "</b> " : "") + (mm.mdl || "");
+  d.querySelector(".nm").textContent = (p.t || "") + (p.reg ? "  ·  " + p.reg : "");
+  p.tagDirty = false;
+}
+function fillTagLive(p) {
+  var fl = p.pos.alt / FT, kv = p.tag.querySelector(".kv");
+  var txt = (fl > 5000 ? "FL" + Math.round(fl / 100) : Math.round(fl) + "ft") + " " +
+    Math.round(p.gs) + "kt " + (p.pos.d / NM).toFixed(1) + "nm";
+  if (p._kv !== txt) {
+    p._kv = txt;
+    kv.innerHTML =
+      "<span><i>alt</i> " + (fl > 5000 ? "FL" + Math.round(fl / 100) : Math.round(fl) + "ft") + "</span>" +
+      "<span><i>gs</i> " + Math.round(p.gs) + "</span>" +
+      "<span><i>d</i> " + (p.pos.d / NM).toFixed(1) + "nm</span>";
+  }
+}
+
+/* ------------------------------------------------------------ detail card */
+function fillCard(p) {
+  var i = p.info || {}, mm = modelOf(p);
+  $("card").classList.add("show");
+  $("k_cs").textContent = p.callsign || p.reg || p.hex.toUpperCase();
+  $("k_al").textContent = airlineOf(p) || "—";
+  $("k_o").textContent = i.o || "–––";
+  $("k_d").textContent = i.d || "–––";
+  $("k_on").textContent = i.oName ? (i.oName + (i.oCty ? ", " + i.oCty : "")) : "origin unknown";
+  $("k_dn").textContent = i.dName ? (i.dName + (i.dCty ? ", " + i.dCty : "")) : "destination unknown";
+  $("k_fn").textContent = flightNoOf(p) || "—";
+  $("k_mfr").textContent = mm.mfr || "—";
+  $("k_mdl").textContent = mm.mdl || "—";
+  $("k_tr").textContent = (p.t || "?") + " / " + (p.reg || i.reg || "?");
+  $("k_op").textContent = i.owner ? (i.owner + (i.ownerCty ? " (" + i.ownerCty + ")" : "")) : "—";
+  var ph = $("k_ph");
+  if (i.photo) { ph.src = i.photo; ph.style.display = "block"; } else { ph.style.display = "none"; }
+  updCardLive(p);
+}
+function updCardLive(p) {
+  if (!p.pos) return;
+  var fl = p.pos.alt / FT;
+  $("k_alt").textContent = Math.round(fl).toLocaleString() + " ft" +
+    (fl > 5000 ? "  (FL" + Math.round(fl / 100) + ")" : "");
+  $("k_spd").textContent = Math.round(p.gs) + " kt gs";
+  $("k_vs").textContent = (p.vs > 60 ? "▲ " : p.vs < -60 ? "▼ " : "─ ") +
+    Math.abs(Math.round(p.vs)) + " fpm";
+  $("k_trk").textContent = Math.round(p.track) + "° " + card16(p.track);
+  $("k_rng").textContent = (p.pos.d / NM).toFixed(1) + " nm  " + Math.round(bearingTo(p)) + "°";
+  var elev = Math.atan2(p.pos.y - EYE_Y, p.pos.d) * 180 / Math.PI;
+  $("k_elv").textContent = (elev >= 0 ? "+" : "") + elev.toFixed(1) + "° above horizon";
+  $("k_sq").textContent = (p.squawk || "----") + " / " + p.hex.toUpperCase();
+}
+function bearingTo(p) {
+  var b = Math.atan2(p.pos.x, -p.pos.z) * 180 / Math.PI;
+  return (b + 360) % 360;
+}
+var C16 = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+function card16(deg) { return C16[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16]; }
+
+/* =========================================================== compass strip */
+function buildCompass() {
+  var band = $("cband");
+  band.innerHTML = "";
+  compassItems = [];
+  for (var d = 0; d < 360; d += 5) {
+    var el = document.createElement("div");
+    var major = d % 45 === 0;
+    el.className = "tick";
+    el.style.height = major ? "11px" : (d % 15 === 0 ? "7px" : "4px");
+    el.style.opacity = major ? ".8" : ".35";
+    band.appendChild(el);
+    compassItems.push({ el: el, deg: d, kind: "t" });
+    if (d % 15 === 0) {
+      var l = document.createElement("div");
+      l.className = "lbl" + (major ? " card" : "");
+      l.textContent = major ? ["N","NE","E","SE","S","SW","W","NW"][d / 45] :
+        (d < 100 ? "0" : "") + d;
+      band.appendChild(l);
+      compassItems.push({ el: l, deg: d, kind: "l" });
+    }
+  }
+  for (var i = 0; i < LANDMARKS.length; i++) {
+    var lm = LANDMARKS[i];
+    var lp = toLocal(lm[1], lm[2]);
+    var brg = (Math.atan2(lp.x, -lp.z) * 180 / Math.PI + 360) % 360;
+    var e2 = document.createElement("div");
+    e2.className = "lbl lm";
+    e2.textContent = lm[0];
+    band.appendChild(e2);
+    compassItems.push({ el: e2, deg: brg, kind: "m" });
+  }
+}
+var compassItems = [];
+function updCompass() {
+  var hdg = (yaw * 180 / Math.PI + 360) % 360;
+  // true horizontal field of view, so the ribbon tracks what is on screen
+  var hfov = 2 * Math.atan(Math.tan(fov * Math.PI / 360) * cam.aspect) * 180 / Math.PI;
+  var pxPerDeg = innerWidth / hfov;
+  for (var i = 0; i < compassItems.length; i++) {
+    var it = compassItems[i];
+    var dd = ((it.deg - hdg + 540) % 360) - 180;
+    var x = innerWidth / 2 + dd * pxPerDeg;
+    if (x < -70 || x > innerWidth + 70) { it.el.style.display = "none"; continue; }
+    it.el.style.display = "block";
+    it.el.style.left = x.toFixed(1) + "px";
+  }
+  $("chdg").textContent = (hdg < 100 ? (hdg < 10 ? "00" : "0") : "") + Math.round(hdg) % 360;
+  $("lookdir").textContent = Math.round(hdg) + "° " + card16(hdg);
+}
+
+/* pitch ladder */
+function buildPitch() {
+  var h = $("pitch"); h.innerHTML = "";
+  pitchItems = [];
+  for (var d = -30; d <= 60; d += 5) {
+    var e = document.createElement("div");
+    e.className = "p" + (d === 0 ? " h" : "");
+    e.innerHTML = "<i></i><span>" + (d > 0 ? "+" : "") + d + "</span>";
+    h.appendChild(e);
+    pitchItems.push({ el: e, deg: d });
+  }
+}
+var pitchItems = [];
+function updPitch() {
+  var box = 190, vfov = fov;
+  var pd = pitch * 180 / Math.PI;
+  for (var i = 0; i < pitchItems.length; i++) {
+    var it = pitchItems[i];
+    var y = box / 2 - (it.deg - pd) * (box / vfov);
+    if (y < -8 || y > box + 8) { it.el.style.display = "none"; continue; }
+    it.el.style.display = "flex";
+    it.el.style.top = y.toFixed(1) + "px";
+  }
+}
+
+/* =========================================================== interaction */
+var dragging = false, lastX = 0, lastY = 0, movedPx = 0, downT = 0;
+var stage = $("stage");
+
+function onDown(x, y) { dragging = true; lastX = x; lastY = y; movedPx = 0; downT = Date.now();
+  stage.classList.add("drag"); vYaw = vPitch = 0; }
+function onMove(x, y) {
+  if (!dragging) return;
+  var dx = x - lastX, dy = y - lastY;
+  lastX = x; lastY = y;
+  movedPx += Math.abs(dx) + Math.abs(dy);
+  var k = (fov / 55) * 0.0026;
+  tYaw += dx * k; tPitch += dy * k;
+  vYaw = dx * k; vPitch = dy * k;
+  tPitch = clamp(tPitch, -Math.PI / 2 * 0.92, Math.PI / 2 * 0.92);
+  OPT.follow = false; $("b_follow").classList.remove("on");
+}
+function onUp(x, y) {
+  if (dragging && movedPx < 7 && Date.now() - downT < 420) pick(x, y);
+  dragging = false; stage.classList.remove("drag");
+}
+
+stage.addEventListener("mousedown", function (e) { onDown(e.clientX, e.clientY); });
+addEventListener("mousemove", function (e) { onMove(e.clientX, e.clientY); });
+addEventListener("mouseup", function (e) { onUp(e.clientX, e.clientY); });
+stage.addEventListener("wheel", function (e) {
+  e.preventDefault();
+  tFov = clamp(tFov * (1 + Math.sign(e.deltaY) * 0.10), 7, 95);
+}, { passive: false });
+
+stage.addEventListener("touchstart", function (e) {
+  if (e.touches.length === 1) onDown(e.touches[0].clientX, e.touches[0].clientY);
+  else if (e.touches.length === 2) {
+    pinch0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY);
+    fov0 = tFov; dragging = false;
+  }
+}, { passive: true });
+var pinch0 = 0, fov0 = 55;
+stage.addEventListener("touchmove", function (e) {
+  if (e.touches.length === 1) { onMove(e.touches[0].clientX, e.touches[0].clientY); e.preventDefault(); }
+  else if (e.touches.length === 2 && pinch0) {
+    var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY);
+    tFov = clamp(fov0 * pinch0 / d, 7, 95);
+    e.preventDefault();
+  }
+}, { passive: false });
+stage.addEventListener("touchend", function (e) {
+  if (!e.touches.length) { onUp(lastX, lastY); pinch0 = 0; }
+}, { passive: true });
+
+/* screen-space pick: nearest projected plane within 34 px */
+function pick(sx, sy) {
+  var best = null, bestD = 34;
+  planes.forEach(function (p) {
+    if (!p.screen || !p.screen.vis) return;
+    var d = Math.hypot(p.screen.x - sx, p.screen.y - sy);
+    if (d < bestD) { bestD = d; best = p; }
+  });
+  if (best) select(best.hex);
+  else { selHex = null; $("card").classList.remove("show"); }
+}
+function select(hex) {
+  selHex = hex;
+  var p = planes.get(hex);
+  if (!p) return;
+  fillCard(p);
+  if (p.infoState === 0 || p.infoState === 1) queueLookup(p);
+  toast("locked " + (p.callsign || p.hex.toUpperCase()));
+}
+labelHost.addEventListener("click", function (e) {
+  var t = e.target.closest ? e.target.closest(".tag") : null;
+  if (t && t.dataset.hex) select(t.dataset.hex);
+});
+
+addEventListener("keydown", function (e) {
+  var k = e.key.toLowerCase();
+  if (k === "l") tog("lbl");
+  else if (k === "t") tog("trail");
+  else if (k === "c") tog("city");
+  else if (k === "f") tog("follow");
+  else if (k === "b") tog("boost");
+  else if (k === "g") tog("glow");
+  else if (k === "r") resetView();
+  else if (k === "arrowleft") tYaw -= 0.12;
+  else if (k === "arrowright") tYaw += 0.12;
+  else if (k === "arrowup") tPitch = clamp(tPitch - 0.08, -1.44, 1.44);
+  else if (k === "arrowdown") tPitch = clamp(tPitch + 0.08, -1.44, 1.44);
+  else if (k === "=" || k === "+") tFov = clamp(tFov * 0.85, 7, 95);
+  else if (k === "-" || k === "_") tFov = clamp(tFov * 1.18, 7, 95);
+  else if (k === "escape") { selHex = null; $("card").classList.remove("show"); }
+  else return;
+  e.preventDefault();
+});
+
+function resetView() { tYaw = -0.55; tPitch = -0.06; tFov = 55; OPT.follow = false; syncBtns(); }
+function tog(which) {
+  var map = { lbl: "labels", trail: "trails", city: "city", follow: "follow",
+              boost: "boost", glow: "glow" };
+  var key = map[which];
+  OPT[key] = !OPT[key];
+  if (key === "follow" && OPT.follow && !selHex) {
+    // grab the nearest airborne aircraft
+    var best = null, bd = 1e9;
+    planes.forEach(function (p) {
+      if (!p.pos || p.onGround) return;
+      if (p.pos.d < bd) { bd = p.pos.d; best = p; }
+    });
+    if (best) select(best.hex); else OPT.follow = false;
+  }
+  if (key === "city" && cityGroup) cityGroup.visible = OPT.city;
+  syncBtns();
+}
+function syncBtns() {
+  $("b_lbl").classList.toggle("on", OPT.labels);
+  $("b_trail").classList.toggle("on", OPT.trails);
+  $("b_city").classList.toggle("on", OPT.city);
+  $("b_follow").classList.toggle("on", OPT.follow);
+  $("b_boost").classList.toggle("on", OPT.boost);
+  $("b_glow").classList.toggle("on", OPT.glow);
+}
+$("b_filter").onclick = function () {
+  AIRPORT_FILTER.on = !AIRPORT_FILTER.on;
+  this.classList.toggle("on", AIRPORT_FILTER.on);
+  this.textContent = AIRPORT_FILTER.on ? "LHR + FAB only" : "All traffic";
+  toast(AIRPORT_FILTER.on ? "showing Heathrow and Farnborough movements only"
+                          : "showing all traffic in range", 2600);
+};
+function lookAtAirport(a) {
+  tYaw = Math.atan2(a.x, -a.z);
+  tPitch = -Math.atan2(a.yTop - EYE_Y, a.d) - 0.02;
+  tFov = 26;
+  OPT.follow = false; syncBtns();
+  toast(a.name + "  " + (a.d / NM).toFixed(0) + " nm  " +
+    Math.round((Math.atan2(a.x, -a.z) * 180 / Math.PI + 360) % 360) + "°");
+}
+$("b_lhr").onclick = function () { lookAtAirport(AIRPORTS[0]); };
+$("b_fab").onclick = function () { lookAtAirport(AIRPORTS[1]); };
+$("b_reset").onclick = resetView;
+$("b_lbl").onclick = function () { tog("lbl"); };
+$("b_trail").onclick = function () { tog("trail"); };
+$("b_city").onclick = function () { tog("city"); };
+$("b_follow").onclick = function () { tog("follow"); };
+$("b_boost").onclick = function () { tog("boost"); };
+$("b_glow").onclick = function () { tog("glow"); };
+$("cardx").onclick = function () { selHex = null; $("card").classList.remove("show"); };
+$("tod").oninput = function () {
+  var v = +this.value;
+  if (v === 0) { tod.live = true; } else { tod.live = false; tod.minutes = v; }
+  updateSun();
+};
+$("rng").oninput = function () {
+  rangeNm = +this.value;
+  $("rngv").textContent = rangeNm + " nm";
+};
+
+/* =========================================================== render loop */
+var clock = new THREE.Clock();
+var lastLabelPass = 0, lastHud = 0;
+var FRAME_MS = 1000 / CFG.fpsCap, lastDraw = 0;
+var SPEC_FALLBACK = [35, 32, "jet"];
+
+/* scratch objects reused every frame so the hot loop never allocates */
+var _camDir = new THREE.Vector3(), _pos = new THREE.Vector3(), _scl = new THREE.Vector3();
+var _pos2 = new THREE.Vector3();
+var _quat = new THREE.Quaternion(), _eul = new THREE.Euler(), _mat4 = new THREE.Matrix4();
+var _col = new THREE.Color();
+
+function resetFleet(f) { f.n = 0; }
+function flushFleet(f) {
+  f.mesh.count = f.n;
+  f.mesh.instanceMatrix.needsUpdate = true;
+  if (f.mesh.instanceColor) f.mesh.instanceColor.needsUpdate = true;
+  f.glow.count = OPT.glow ? f.n : 0;
+  f.glow.instanceMatrix.needsUpdate = true;
+  if (f.glow.instanceColor) f.glow.instanceColor.needsUpdate = true;
+}
+
+/* Airport filter: show only movements at the selected airports. Aircraft with
+   no route yet (or none filed) are held back rather than guessed at. */
+var AIRPORT_FILTER = {
+  on: true,
+  set: { EGLL: 1, LHR: 1, EGLF: 1, FAB: 1 },
+  label: "Heathrow + Farnborough"
+};
+function shouldShow(p) {
+  if (!p.pos || p.pos.d > rangeNm * NM) return false;
+  if (p.onGround) return false;                 // parked and taxiing traffic is noise
+  if (!AIRPORT_FILTER.on) return true;
+  var i = p.info;
+  if (!i) return false;
+  var S = AIRPORT_FILTER.set;
+  return !!(S[i.oIcao] || S[i.o] || S[i.dIcao] || S[i.d]);
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+
+  /* Frame cap. requestAnimationFrame runs at the display refresh rate, which on
+     a ProMotion panel or a high refresh external monitor is 120 Hz or more.
+     Anything above the cap is wasted work and heat, so skip the whole frame
+     body rather than just the draw call.
+
+     lastDraw advances by exactly one interval instead of snapping to now, so a
+     refresh rate that is not a clean multiple of the cap still averages out
+     close to it (144 Hz gives ~123 fps rather than collapsing to 72). */
+  var tNow = performance.now();
+  if (tNow - lastDraw < FRAME_MS - 0.5) return;
+  lastDraw += FRAME_MS;
+  if (tNow - lastDraw > FRAME_MS * 4) lastDraw = tNow;   // resync after a stall
+
+  var dt = Math.min(clock.getDelta(), 0.1);
+  var now = tNow;
+
+  /* ---- camera ---- */
+  if (OPT.follow && selHex && planes.has(selHex)) {
+    var sp = planes.get(selHex);
+    if (sp.pos) {
+      var wantYaw = Math.atan2(sp.pos.x, -sp.pos.z);
+      var wantPitch = -Math.atan2(sp.pos.y - EYE_Y, sp.pos.d);
+      var dY = ((wantYaw - tYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      tYaw += dY * clamp(dt * 3.4, 0, 1);
+      tPitch += (wantPitch - tPitch) * clamp(dt * 3.4, 0, 1);
+    }
+  } else if (!dragging) {
+    // gentle inertia after a drag
+    tYaw += vYaw; tPitch += vPitch;
+    vYaw *= Math.pow(0.02, dt); vPitch *= Math.pow(0.02, dt);
+    if (Math.abs(vYaw) < 1e-5) vYaw = 0;
+    if (Math.abs(vPitch) < 1e-5) vPitch = 0;
+    tPitch = clamp(tPitch, -1.44, 1.44);
+  }
+  var kk = clamp(dt * 12, 0, 1);
+  yaw += (tYaw - yaw) * kk;
+  pitch += (tPitch - pitch) * kk;
+  if (Math.abs(tFov - fov) > 0.01) { fov += (tFov - fov) * clamp(dt * 9, 0, 1); cam.fov = fov;
+    cam.updateProjectionMatrix(); }
+  cam.position.set(0, EYE_Y, 0);
+  cam.rotation.set(0, 0, 0);
+  cam.rotateY(-yaw);
+  cam.rotateX(-pitch);
+  skyMesh.position.copy(cam.position);
+
+  /* ---- aircraft: all instanced, zero allocation in this loop ---- */
+  var pxPerRad = innerHeight / (2 * Math.tan(fov * Math.PI / 360));
+  var nRender = 0, nShown = 0;
+  var maxD = rangeNm * NM;
+  _camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+  fleets.forEach(resetFleet);
+  var trailBudget = 44;
+
+  planes.forEach(function (p) {
+    computeTarget(p, dt);
+    // smoothing offset decay so new fixes do not snap
+    var rx = p.pos.x, ry = p.pos.y, rz = p.pos.z;
+    if (p.smooth) {
+      var age = (now - p.smooth.t) / 1400;
+      if (age >= 1) p.smooth = null;
+      else {
+        var f = 1 - age; f = f * f * (3 - 2 * f);
+        rx += p.smooth.x * f; ry += p.smooth.y * f; rz += p.smooth.z * f;
+      }
+    }
+
+    if (!shouldShow(p)) {
+      if (p.trailLine) p.trailLine.visible = false;
+      if (p.tag) p.tag.style.display = "none";
+      if (p.leader) p.leader.g.style.display = "none";
+      p.screen = null;
+      return;
+    }
+    nShown++;
+
+    if (!p.fleet) p.fleet = fleetFor(p.spec || typeSpec(p));
+    var fl = p.fleet;
+
+    // apparent-size boost so distant traffic stays readable, FR24 style
+    var L = (p.spec || SPEC_FALLBACK)[0];
+    var s = 1;
+    if (OPT.boost) {
+      var apparentPx = L / p.pos.d * pxPerRad;
+      if (apparentPx < 26) s = clamp(26 / Math.max(apparentPx, 0.001), 1, 22);
+    }
+
+    var fpa = 0;
+    var gsms = p.gs * NM / 3600;
+    if (gsms > 4) fpa = Math.atan2(p.vs * FT / 60, gsms);
+    _eul.set(clamp(fpa, -0.35, 0.35), -p.track * Math.PI / 180,
+      -clamp(p.roll * Math.PI / 180, -0.7, 0.7), "YXZ");
+    _quat.setFromEuler(_eul);
+    _pos.set(rx, ry, rz);
+    _scl.set(s, s, s);
+    _mat4.compose(_pos, _quat, _scl);
+
+    if (fl.n >= fl.cap) growFleet(fl, fl.cap * 2);
+    var idx = fl.n++;
+    var isSel = selHex === p.hex;
+    fl.mesh.setMatrixAt(idx, _mat4);
+    if (fl.mesh.instanceColor) {
+      if (isSel) _col.setRGB(2.2, 1.65, 0.45); else _col.setRGB(1, 1, 1);
+      fl.mesh.setColorAt(idx, _col);
+    }
+
+    // glow shell, inflated by a constant ~2.6 screen pixels so the rim stays
+    // visible whether the aircraft is 2 nm or 40 nm away
+    var onPx = Math.max(L / p.pos.d * pxPerRad * s, 0.5);
+    var gs2 = s * (1 + (isSel ? 5.0 : 2.6) / onPx);
+    _scl.set(gs2, gs2, gs2);
+    _mat4.compose(_pos2.set(rx, ry, rz), _quat, _scl);
+    fl.glow.setMatrixAt(idx, _mat4);
+    if (fl.glow.instanceColor) {
+      if (isSel) _col.setRGB(1.0, 0.82, 0.40); else _col.setRGB(0.62, 0.86, 1.0);
+      fl.glow.setColorAt(idx, _col);
+    }
+
+    // trail: preallocated ring buffer, budgeted to the nearest few aircraft
+    if (OPT.trails && trailBudget > 0) {
+      trailBudget--;
+      if (!p.trailBuf) {
+        p.trailBuf = new Float32Array(CFG.trailPts * 3);
+        p.trailN = 0;
+        var tg = new THREE.BufferGeometry();
+        tg.setAttribute("position", new THREE.BufferAttribute(p.trailBuf, 3));
+        tg.setDrawRange(0, 0);
+        p.trailLine = new THREE.Line(tg, new THREE.LineBasicMaterial({
+          color: 0x63b8ff, transparent: true, opacity: 0.3, fog: true
+        }));
+        p.trailLine.frustumCulled = false;
+        scene.add(p.trailLine);
+      }
+      var lastI = (p.trailN - 1) * 3;
+      if (!p.trailN || Math.hypot(rx - p.trailBuf[lastI], rz - p.trailBuf[lastI + 2]) > 55) {
+        if (p.trailN >= CFG.trailPts) {
+          p.trailBuf.copyWithin(0, 3);
+          p.trailN = CFG.trailPts - 1;
+        }
+        var w = p.trailN * 3;
+        p.trailBuf[w] = rx; p.trailBuf[w + 1] = ry; p.trailBuf[w + 2] = rz;
+        p.trailN++;
+        p.trailLine.geometry.setDrawRange(0, p.trailN);
+        p.trailLine.geometry.attributes.position.needsUpdate = true;
+      }
+      p.trailLine.visible = p.trailN > 1;
+      p.trailLine.material.color.setHex(selHex === p.hex ? 0xffd166 : 0x63b8ff);
+      p.trailLine.material.opacity = selHex === p.hex ? 0.75 : 0.3;
+    } else if (p.trailLine) p.trailLine.visible = false;
+
+    // project to screen (no allocation)
+    _pos.set(rx - cam.position.x, ry - cam.position.y, rz - cam.position.z);
+    var facing = _pos.dot(_camDir) > 0;
+    proj.set(rx, ry, rz).project(cam);
+    var sx = (proj.x * 0.5 + 0.5) * innerWidth;
+    var sy = (-proj.y * 0.5 + 0.5) * innerHeight;
+    var onScreen = facing && sx > -120 && sx < innerWidth + 120 && sy > -80 && sy < innerHeight + 80;
+    if (!p.screen) p.screen = { x: 0, y: 0, vis: false, d: 0 };
+    p.screen.x = sx; p.screen.y = sy; p.screen.vis = onScreen; p.screen.d = p.pos.d;
+    if (onScreen) nRender++;
+
+    if (selHex === p.hex) updCardLive(p);
+  });
+
+  fleets.forEach(flushFleet);
+  $("nrender").textContent = nShown;
+
+  /* ---- labels, decluttered, throttled to 20 Hz ---- */
+  if (now - lastLabelPass > 50) { lastLabelPass = now; layoutLabels(); }
+  updAirportPins();
+
+  /* ---- hud, throttled: DOM writes every frame are pure waste ---- */
+  updCompass();
+  updPitch();
+  if (now - lastHud > 250) {
+    lastHud = now;
+    $("zoomv").textContent = fov.toFixed(0) + "° fov";
+    var age = lastFeed ? (Date.now() - lastFeed) / 1000 : 999;
+    $("fage").textContent = lastFeed ? (age < 1 ? "live" : age.toFixed(0) + "s ago") : "waiting";
+    $("live").className = age < 12 ? "" : age < 40 ? "stale" : "dead";
+    $("fpsv").textContent = RES.fps
+      ? (RES.fps.toFixed(0) + " / " + Math.round(RES.target) + " fps")
+      : "--";
+  }
+
+  flushTextures(now);
+  tuneRes(dt);
+  renderer.render(scene, cam);
+}
+
+function layoutLabels() {
+  var cands = [];
+  planes.forEach(function (p) {
+    if (!p.screen || !p.screen.vis) {
+      if (p.tag) p.tag.style.display = "none";
+      if (p.leader) p.leader.g.style.display = "none";
+      return;
+    }
+    cands.push(p);
+  });
+  cands.sort(function (a, b) {
+    if (selHex === a.hex) return -1;
+    if (selHex === b.hex) return 1;
+    return a.screen.d - b.screen.d;
+  });
+
+  // Cards live in the sky band above the horizon and lead down to their
+  // aircraft, so they never sit on top of the city.
+  var yH = horizonY();
+  var skyTop = 46, skyBot = clamp(yH - 12, 120, innerHeight - 10);
+  var band = skyBot - skyTop;
+  var limit = OPT.labels ? clamp(Math.floor(band / 116), 1, 9) : 0;
+  var placed = [];
+  for (var i = 0; i < cands.length; i++) {
+    var p = cands[i];
+    var wantFull = i < limit;
+    if (!wantFull && selHex !== p.hex) {
+      if (p.tag) p.tag.style.display = "none";
+      if (p.leader) p.leader.g.style.display = "none";
+      continue;
+    }
+    if (!p.tag) { p.tag = mkTag(); p.tag.dataset.hex = p.hex; p.tagDirty = true; }
+    if (!p.leader) p.leader = mkLeader();
+    // selecting expands the chip into the full card, so its size changes
+    var isSel = selHex === p.hex;
+    var reflow = p.tagDirty || !p.tagW || p._selTag !== isSel;
+    p._selTag = isSel;
+    if (p.tagDirty) fillTag(p);
+    fillTagLive(p);
+    p.tag.classList.toggle("sel", isSel);
+    p.tag.style.display = "block";
+    p.leader.g.style.display = "block";
+
+    // measuring forces a synchronous layout, so only do it when the card's
+    // content actually changed rather than on every pass
+    if (reflow) { p.tagW = p.tag.offsetWidth || 176; p.tagH = p.tag.offsetHeight || 92; }
+    var w = p.tagW, h = p.tagH;
+    var ax = p.screen.x, ay = p.screen.y;
+
+    // sit the card directly over its aircraft, lifted clear of the horizon
+    var lx = clamp(ax - w / 2, 6, Math.max(6, innerWidth - w - 6));
+    var ly = Math.min(ay - 30 - h / 2, skyBot - h / 2);
+    ly = clamp(ly, skyTop + h / 2, skyBot - h / 2);
+
+    // resolve overlaps by riding UP the sky band, then sliding sideways
+    var ok = false;
+    for (var att = 0; att < 26 && !ok; att++) {
+      var hit = null;
+      for (var g = 0; g < placed.length; g++) {
+        var q = placed[g];
+        if (lx < q.x + q.w + 6 && lx + w + 6 > q.x &&
+            ly - h / 2 < q.y + q.h / 2 + 6 && ly + h / 2 + 6 > q.y - q.h / 2) { hit = q; break; }
+      }
+      if (!hit) { ok = true; break; }
+      var up = hit.y - hit.h / 2 - h / 2 - 7;
+      if (up >= skyTop + h / 2) { ly = up; continue; }
+      // no headroom left: step sideways and drop back down to the horizon
+      lx += (w * 0.55) * (att % 2 ? -1 : 1) * (1 + (att >> 1));
+      ly = clamp(Math.min(ay - 30 - h / 2, skyBot - h / 2), skyTop + h / 2, skyBot - h / 2);
+      if (lx < 6 || lx > innerWidth - w - 6) break;
+    }
+    if (!ok && selHex !== p.hex) {
+      p.tag.style.display = "none";
+      p.leader.g.style.display = "none";
+      continue;
+    }
+    lx = clamp(lx, 6, Math.max(6, innerWidth - w - 6));
+
+    p.tag.style.left = lx.toFixed(0) + "px";
+    p.tag.style.top = ly.toFixed(0) + "px";
+    placed.push({ x: lx, y: ly, w: w, h: h });
+
+    // leader: straight down out of the card, then across to the aircraft
+    var jx = clamp(ax, lx + 10, lx + w - 10), jy = ly + h / 2;
+    var col = selHex === p.hex ? "rgba(255,209,102,.85)" : "rgba(130,210,255,.62)";
+    p.leader.g.style.display = "block";
+    p.leader.line.setAttribute("points",
+      jx.toFixed(0) + "," + jy.toFixed(0) + " " +
+      jx.toFixed(0) + "," + ((jy + ay) / 2).toFixed(0) + " " +
+      ax.toFixed(0) + "," + ay.toFixed(0));
+    p.leader.line.setAttribute("stroke", col);
+    p.leader.dot.setAttribute("cx", ax.toFixed(0));
+    p.leader.dot.setAttribute("cy", ay.toFixed(0));
+    p.leader.dot.setAttribute("stroke", col);
+  }
+}
+
+/* =========================================================== start up */
+function start() {
+  boot("starting renderer", 4);
+  probeRefresh();
+  try { initGL(); } catch (e) {
+    bootFail("WebGL failed to start: " + e.message);
+    return;
+  }
+  boot("fetching satellite imagery", 12);
+  buildTerrain();
+  boot("extruding " + (CITY && CITY.count ? CITY.count.toLocaleString() : "0") + " OSM buildings", 18);
+
+  function afterCity() {
+    buildAirportPins();
+    buildCompass();
+    buildPitch();
+    updateSun();
+    setInterval(updateSun, 20000);
+    boot("contacting the ADS-B feed", 74);
+    poll();
+    setInterval(poll, CFG.pollMs);
+    // driven off a timer as well as the frame loop, so enrichment keeps
+    // running even when the browser throttles rAF in a background tab
+    setInterval(pumpLookups, 200);
+    frame();
+    // do not hang on the boot screen if the feed is slow
+    setTimeout(function () { $("boot").classList.add("gone"); }, 12000);
+  }
+
+  setTimeout(function () {
+    try { buildCity(afterCity); }
+    catch (e) { console.warn("city build failed", e); afterCity(); }
+  }, 40);
+}
+
+if (typeof THREE === "undefined") {
+  bootFail("three.js did not load, so the 3D view cannot start.");
+} else {
+  start();
+}
+</script>
+</body>
+</html>
